@@ -18,15 +18,23 @@
 #ifndef _LINUX_WAKEUP_REASON_H
 #define _LINUX_WAKEUP_REASON_H
 
+#include <linux/types.h>
+
 #define MAX_SUSPEND_ABORT_LEN 256
 
-void log_wakeup_reason(int irq);
-int check_wakeup_reason(int irq);
+struct wakeup_irq_node {
+	/* @next links this node into the list of wakeup reasons. */
+	struct list_head next;
+	/* @irq: IRQ number of this node. */
+	int irq;
+	struct irq_desc *desc;
+	/* @siblings is the list of interrupts that ended this suspend. */
+	struct list_head siblings;
+};
 
-#ifdef CONFIG_SUSPEND
+void log_base_wakeup_reason(int irq);
+void clear_wakeup_reasons(void);
 void log_suspend_abort_reason(const char *fmt, ...);
-#else
-static inline void log_suspend_abort_reason(const char *fmt, ...) { }
-#endif
+void log_bad_wake_reason(const char *fmt, ...);
 
 #endif /* _LINUX_WAKEUP_REASON_H */

@@ -12,6 +12,7 @@
 #include <linux/capability.h>
 #include <linux/export.h>
 #include <linux/suspend.h>
+#include <linux/wakeup_reason.h>
 #include <linux/seq_file.h>
 #include <linux/debugfs.h>
 #include <linux/pm_wakeirq.h>
@@ -897,8 +898,12 @@ bool pm_wakeup_pending(void)
 	spin_unlock_irqrestore(&events_lock, flags);
 
 	if (ret) {
+		char reason[MAX_SUSPEND_ABORT_LEN];
+
 		pr_info("PM: Wakeup pending, aborting suspend\n");
-		pm_print_active_wakeup_sources();
+		pm_get_active_wakeup_sources(reason, sizeof(reason));
+		log_suspend_abort_reason(reason);
+		pr_info("PM: %s\n", reason);
 	}
 
 	return ret || atomic_read(&pm_abort_suspend) > 0;
@@ -936,6 +941,7 @@ void pm_system_irq_wakeup(unsigned int irq_number)
 			else if (desc->action && desc->action->name)
 				name = desc->action->name;
 
+			log_base_wakeup_reason(irq_number);
 			pr_warn("%s: %d triggered %s\n", __func__,
 					irq_number, name);
 
