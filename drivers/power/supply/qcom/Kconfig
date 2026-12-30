@@ -120,4 +120,10 @@ config SMB1390_CHARGE_PUMP_PSY
 	  SMB1390 is a div2 charge pump capable of delivering 6A charge current
 	  with very high efficiency.
 
+config CHARGER_P9221
+	tristate "IDT P9221 wireless power receiver"
+	depends on I2C && OF && QPNP_SMB5
+	help
+	  Enable the IDT P9221 receiver and its SMB5 DC input coordination.
+
 endmenu
