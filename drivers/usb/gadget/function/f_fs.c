@@ -1084,40 +1084,20 @@ static ssize_t ffs_epfile_io(struct file *file, struct ffs_io_data *io_data)
 			 * status. usb_ep_dequeue API should guarantee no race
 			 * condition with req->complete callback.
 			 */
-			spin_lock_irq(&epfile->ffs->eps_lock);
-			interrupted = true;
-			/*
-			 * While we were acquiring lock endpoint got
-			 * disabled (disconnect) or changed
-			 (composition switch) ?
-			 */
-			if (epfile->ep == ep) {
-				usb_ep_dequeue(ep->ep, req);
-				interrupted = ep->status < 0;
-			}
-			spin_unlock_irq(&epfile->ffs->eps_lock);
+			usb_ep_dequeue(ep->ep, req);
+			wait_for_completion(&done);
+			interrupted = ep->status < 0;
 		}
 
-		if (interrupted) {
+		ffs_log("ep status %d for req %pK", ep->status, req);
+
+		if (interrupted)
 			ret = -EINTR;
-			goto error_mutex;
-		}
-
-		ret = -ENODEV;
-		spin_lock_irq(&epfile->ffs->eps_lock);
-		/*
-		 * While we were acquiring lock endpoint got
-		 * disabled (disconnect) or changed
-		 * (composition switch) ?
-		 */
-		if (epfile->ep == ep) {
-			ret = ep->status;
-			ffs_log("ep status %d for req %pK", ep->status, req);
-		}
-		spin_unlock_irq(&epfile->ffs->eps_lock);
-		if (io_data->read && ret > 0)
+		else if (io_data->read && ep->status > 0)
 			ret = __ffs_epfile_read_data(epfile, data, ep->status,
 						     &io_data->data);
+		else
+			ret = ep->status;
 		goto error_mutex;
 	} else if (!(req = usb_ep_alloc_request(ep->ep, GFP_ATOMIC))) {
 		ret = -ENOMEM;
@@ -1186,14 +1166,10 @@ ffs_epfile_open(struct inode *inode, struct file *file)
 static int ffs_aio_cancel(struct kiocb *kiocb)
 {
 	struct ffs_io_data *io_data = kiocb->private;
-	struct ffs_data *ffs = io_data->ffs;
 	struct ffs_epfile *epfile = kiocb->ki_filp->private_data;
 	int value;
 
 	ENTER();
-
-	ffs_log("enter:state %d setup_state %d flag %lu", ffs->state,
-		ffs->setup_state, ffs->flags);
 
 	spin_lock_irq(&epfile->ffs->eps_lock);
 
@@ -1203,8 +1179,6 @@ static int ffs_aio_cancel(struct kiocb *kiocb)
 		value = -EINVAL;
 
 	spin_unlock_irq(&epfile->ffs->eps_lock);
-
-	ffs_log("exit: value %d", value);
 
 	return value;
 }
@@ -1835,7 +1809,7 @@ static struct ffs_data *ffs_data_new(const char *dev_name)
 	if (ffs_dev && ffs_dev->mounted) {
 		pr_info("%s(): %s Already mounted\n", __func__, dev_name);
 		kfree(ffs);
-		return ERR_PTR(-EBUSY);
+		return NULL;
 	}
 
 	ENTER();
@@ -3776,16 +3750,15 @@ static void ffs_func_unbind(struct usb_configuration *c,
 	while (count--) {
 		if (ep->ep && ep->req)
 			usb_ep_free_request(ep->ep, ep->req);
+		/* The endpoint belongs to the gadget. */
 		ep->req = NULL;
-		ep->ep = NULL;
 		++ep;
 	}
 	spin_unlock_irqrestore(&func->ffs->eps_lock, flags);
 	kfree(func->eps);
 	func->eps = NULL;
-	/*
-	 * eps, descriptors and interfaces_nums are allocated in the
-	 * same chunk so only one free is required.
+	/* Endpoints, descriptors and interface numbers share a single
+	 * allocation. Freeing eps above also released the descriptors.
 	 */
 	func->function.fs_descriptors = NULL;
 	func->function.hs_descriptors = NULL;
