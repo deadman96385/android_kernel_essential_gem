@@ -900,4 +900,10 @@ config INPUT_HISI_POWERKEY
 	  To compile this driver as a module, choose M here: the
 	  module will be called hisi_powerkey.
 
+config STMVL53L1
+	tristate "STMicroelectronics VL53L1 time-of-flight sensor"
+	depends on I2C && NET
+	help
+	  Enable the VL53L1 ranging sensor with I2C and netlink support.
+
 endif

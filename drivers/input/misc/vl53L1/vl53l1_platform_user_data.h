@@ -43,8 +43,6 @@ extern "C"
 {
 #endif
 
-#include <linux/string.h>
-
 #define VL53L1_Dev_t VL53L1_DevData_t
 #define VL53L1_DEV VL53L1_DevData_t *
 

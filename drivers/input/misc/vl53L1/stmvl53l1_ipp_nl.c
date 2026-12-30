@@ -84,12 +84,7 @@ static int next_xfer_id;
 #define ipp_warn(fmt, ...) pr_warn("STMVL53L1 IPP wng in %s %d : "fmt"\n",\
 		__func__, __LINE__, ##__VA_ARGS__)
 
-#if 0
-#	define ipp_dbg(fmt, ...) pr_info("IPP %s %d " fmt "\n",\
-		__func__, __LINE__, ##__VA_ARGS__)
-#else
-#	define ipp_dbg(...) (void)0
-#endif
+#define ipp_dbg(...) (void)0
 
 /**
  * get and managed increment of next xfer_id
@@ -337,11 +332,9 @@ void stmvl53l1_ipp_cleanup(struct stmvl53l1_data *data)
 	/* nothink to do */
 }
 
-#if !defined(OLD_NETLINK_API)
 struct netlink_kernel_cfg cfg = {
 	.input = stmvl53l1_nl_recv_msg
 };
-#endif
 
 static int netlink_protocol_type = STMVL531_CFG_NETLINK_USER;
 
@@ -354,18 +347,9 @@ int stmvl53l1_ipp_init(void)
 	mutex_init(&ipp_mutex);
 	daemon_pid = 1; /* pid  1 is safe should not be use for user space */
 
-#if defined(OLD_NETLINK_API)
-	nl_sk = netlink_kernel_create(&init_net,
-			netlink_protocol_type,
-			0,
-			stmvl53l1_nl_recv_msg,
-			NULL,
-			THIS_MODULE);
-#else
 	nl_sk = netlink_kernel_create(&init_net,
 			netlink_protocol_type,
 			&cfg);
-#endif
 
 	return nl_sk ? 0 : -1;
 }
