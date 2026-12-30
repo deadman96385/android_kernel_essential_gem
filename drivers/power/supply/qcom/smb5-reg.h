@@ -326,6 +326,7 @@ enum {
  ********************************/
 
 /* DCIN Interrupt Bits */
+#define DCIN_PON_RT_STS_BIT			BIT(6)
 #define DCIN_PLUGIN_RT_STS_BIT			BIT(4)
 
 #define DCIN_CMD_IL_REG				(DCIN_BASE + 0x40)

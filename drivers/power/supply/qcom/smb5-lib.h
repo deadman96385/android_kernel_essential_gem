@@ -367,11 +367,13 @@ struct smb_charger {
 	int			otg_delay_ms;
 	int			*weak_chg_icl_ua;
 	bool			pd_not_supported;
+	bool			dc_reset_done;
 
 	/* locks */
 	struct mutex		smb_lock;
 	struct mutex		ps_change_lock;
 	struct mutex		irq_status_lock;
+	struct mutex		dc_reset_lock;
 
 	/* power supplies */
 	struct power_supply		*batt_psy;
@@ -397,6 +399,7 @@ struct smb_charger {
 
 	/* votables */
 	struct votable		*dc_suspend_votable;
+	struct votable		*dc_icl_votable;
 	struct votable		*fcc_votable;
 	struct votable		*fv_votable;
 	struct votable		*usb_icl_votable;
@@ -635,6 +638,14 @@ int smblib_set_prop_system_temp_level(struct smb_charger *chg,
 int smblib_set_prop_input_current_limited(struct smb_charger *chg,
 				const union power_supply_propval *val);
 
+int smblib_get_prop_dc_in_pon(struct smb_charger *chg,
+				union power_supply_propval *val);
+int smblib_set_icl_current_override(struct smb_charger *chg, int icl_ua);
+int smblib_get_icl_current_override(struct smb_charger *chg, int *icl_ua);
+int smblib_get_prop_usb_input_suspend(struct smb_charger *chg,
+				union power_supply_propval *val);
+int smblib_set_prop_usb_input_suspend(struct smb_charger *chg,
+				const union power_supply_propval *val);
 int smblib_get_prop_dc_present(struct smb_charger *chg,
 				union power_supply_propval *val);
 int smblib_get_prop_dc_online(struct smb_charger *chg,
