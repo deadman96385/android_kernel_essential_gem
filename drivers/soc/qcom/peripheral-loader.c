@@ -34,6 +34,7 @@
 #include <linux/dma-mapping.h>
 #include <soc/qcom/ramdump.h>
 #include <soc/qcom/subsystem_restart.h>
+#include <linux/of.h>
 #include <soc/qcom/secure_buffer.h>
 #include <linux/soc/qcom/smem.h>
 #include <linux/kthread.h>
@@ -61,6 +62,10 @@
 #define NUM_OF_ENCRYPTED_KEY	3
 #define MINIDUMP_DEBUG_PROP "qcom,msm-imem-minidump-debug"
 
+/*
+ * GEM reserves a separate FIH NV pool for the modem.
+ * Its address must match the reservation in the board overlays.
+ */
 static void __iomem *pil_info_base;
 static void __iomem *minidump_debug;
 static struct md_global_toc *g_md_toc;
@@ -586,6 +591,22 @@ int pil_assign_mem_to_subsys_and_linux(struct pil_desc *desc,
 	return ret;
 }
 EXPORT_SYMBOL(pil_assign_mem_to_subsys_and_linux);
+
+static bool fih_nv_assigned;
+#define GEM_NV_BASE	0xaa000000U
+#define GEM_NV_SIZE	0x00400000U
+int pil_assign_mem_for_modem(struct pil_desc *desc, phys_addr_t addr, size_t size)
+{
+	int ret;
+	int srcVM[1] = {VMID_HLOS};
+	int destVM[2] = {VMID_HLOS, VMID_MSS_MSA};
+	int destVMperm[2] = {PERM_READ | PERM_WRITE, PERM_READ | PERM_WRITE};
+	ret = hyp_assign_phys(addr, size, srcVM, 1, destVM, destVMperm, 2);
+	if (ret)
+		pil_err(desc, "%s: failed for %pa address of size %zx - subsys VMid %d rc:%d\n",
+				__func__, &addr, size, desc->subsys_vmid, ret);
+	return ret;
+}
 
 int pil_reclaim_mem(struct pil_desc *desc, phys_addr_t addr, size_t size,
 						int VMid)
@@ -1342,7 +1363,26 @@ int pil_boot(struct pil_desc *desc)
 		}
 		hyp_assign = true;
 	}
-
+	pr_err("%s: %s\n", __func__, desc->name);
+	if (!strncmp(desc->name, "modem", 5)) {
+		if (!fih_nv_assigned) {
+			pr_err("%s: Assign %s memory 0x%x 0x%x (initial)\n",
+			       __func__, desc->name, GEM_NV_BASE, GEM_NV_SIZE);
+			ret = pil_assign_mem_for_modem(desc, GEM_NV_BASE, GEM_NV_SIZE);
+			if (ret) {
+				pr_err("%s: Assign %s memory Error !!!!!!\n",
+				       __func__, desc->name);
+				fih_nv_assigned = false;
+				dev_err(desc->dev, "Failed to assign %s memory, ret - %d\n",
+					desc->name, ret);
+			}
+			/* GEM records completion of the first attempt. */
+			fih_nv_assigned = true;
+		} else {
+			pr_err("%s: Assign %s memory 0x%x 0x%x (re-init)\n",
+			       __func__, desc->name, GEM_NV_BASE, GEM_NV_SIZE);
+		}
+	}
 	trace_pil_event("before_load_seg", desc);
 
 	/**
