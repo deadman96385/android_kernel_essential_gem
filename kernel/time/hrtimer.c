@@ -868,7 +868,7 @@ static int enqueue_hrtimer(struct hrtimer *timer,
 
 	base->cpu_base->active_bases |= 1 << base->index;
 
-	timer->state |= HRTIMER_STATE_ENQUEUED;
+	WRITE_ONCE(timer->state, timer->state | HRTIMER_STATE_ENQUEUED);
 
 	return timerqueue_add(&base->active, &timer->node);
 }
@@ -889,7 +889,10 @@ static void __remove_hrtimer(struct hrtimer *timer,
 {
 	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
 
-	if (!(timer->state & HRTIMER_STATE_ENQUEUED))
+	/* The base lock protects both state bits during removal. */
+	u8 state = timer->state;
+
+	if (!(state & HRTIMER_STATE_ENQUEUED))
 		goto out;
 
 	if (!timerqueue_del(&base->active, &timer->node))
@@ -910,10 +913,10 @@ static void __remove_hrtimer(struct hrtimer *timer,
 
 out:
 	/*
-	* We need to preserve PINNED state here, otherwise we may end up
-	* migrating pinned hrtimers as well.
-	*/
-	timer->state = newstate | (timer->state & HRTIMER_STATE_PINNED);
+	 * Preserve PINNED while changing the queue state. Publish one
+	 * byte for the lockless read in hrtimer_is_queued().
+	 */
+	WRITE_ONCE(timer->state, newstate | (state & HRTIMER_STATE_PINNED));
 }
 
 /*
