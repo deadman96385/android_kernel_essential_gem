@@ -1,0 +1,11 @@
+config INV_FINGERPRINT
+	bool "TDK InvenSense fingerprint interrupt interface"
+	depends on OF_GPIO && REGULATOR
+	help
+	  Provide the fingerprint event device and IRQ timestamp used on GEM.
+
+config INV_GESTURE
+	bool "InvenSense coarse navigation input"
+	depends on INV_FINGERPRINT && INPUT=y
+	help
+	  Translate navigation events from the fingerprint service to input keys.
