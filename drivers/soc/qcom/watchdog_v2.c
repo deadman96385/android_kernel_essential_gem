@@ -583,7 +583,7 @@ static void configure_bark_dump(struct msm_watchdog_data *wdog_dd)
 			pr_err("cpu %d reg dump setup failed\n", cpu);
 	}
 
-	return;
+	/* The stock kernel also frees the records after a successful setup. */
 out1:
 	kfree(cpu_data);
 out0:
