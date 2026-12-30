@@ -153,6 +153,16 @@ enum ufs_desc_def_size {
 	QUERY_DESC_INTERCONNECT_DEF_SIZE	= 0x06,
 	QUERY_DESC_GEOMETRY_DEF_SIZE		= 0x44,
 	QUERY_DESC_POWER_DEF_SIZE		= 0x62,
+	QUERY_DESC_HEALTH_DEF_SIZE		= 0x25,
+};
+
+/* Health descriptor byte offsets */
+enum health_desc_param {
+	HEALTH_DESC_PARAM_LEN		= 0,
+	HEALTH_DESC_PARAM_TYPE		= 1,
+	HEALTH_DESC_PARAM_EOL_INFO	= 2,
+	HEALTH_DESC_PARAM_LIFE_TIME_EST_A = 3,
+	HEALTH_DESC_PARAM_LIFE_TIME_EST_B = 4,
 };
 
 /* Unit descriptor parameters offsets in bytes*/
@@ -518,6 +528,11 @@ struct ufs_dev_info {
 
 	/* Device deviations from standard UFS device spec. */
 	unsigned int quirks;
+
+	/* Health descriptor values cached during logical unit discovery */
+	unsigned int pre_eol_info;
+	unsigned int lifetime_a;
+	unsigned int lifetime_b;
 };
 
 #define MAX_MODEL_LEN 16
