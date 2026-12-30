@@ -653,6 +653,7 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 {
 	struct geni_i2c_dev *gi2c = i2c_get_adapdata(adap);
 	int i, ret = 0, timeout = 0;
+	u8 *dma_buf;
 
 	gi2c->err = 0;
 	gi2c->cur = &msgs[0];
@@ -680,7 +681,8 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 		u32 m_cmd = 0;
 		dma_addr_t tx_dma = 0;
 		dma_addr_t rx_dma = 0;
-		enum se_xfer_mode mode = FIFO_MODE;
+		enum se_xfer_mode mode;
+
 		reinit_completion(&gi2c->xfer);
 
 		m_param |= (stretch ? STOP_STRETCH : 0);
@@ -688,7 +690,9 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 
 		gi2c->cur = &msgs[i];
 		qcom_geni_i2c_calc_timeout(gi2c);
-		mode = msgs[i].len > 32 ? SE_DMA : FIFO_MODE;
+
+		dma_buf = i2c_get_dma_safe_msg_buf(&msgs[i], 32);
+		mode = dma_buf ? SE_DMA : FIFO_MODE;
 		ret = geni_se_select_mode(gi2c->base, mode);
 		if (ret) {
 			dev_err(gi2c->dev, "%s: Error mode init %d:%d:%d\n",
@@ -705,12 +709,13 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 			geni_setup_m_cmd(gi2c->base, m_cmd, m_param);
 			if (mode == SE_DMA) {
 				ret = geni_se_rx_dma_prep(gi2c->wrapper_dev,
-							gi2c->base, msgs[i].buf,
+							gi2c->base, dma_buf,
 							msgs[i].len, &rx_dma);
 				if (ret) {
 					mode = FIFO_MODE;
 					ret = geni_se_select_mode(gi2c->base,
 								  mode);
+					i2c_release_dma_safe_msg_buf(&msgs[i], dma_buf);
 				}
 			}
 		} else {
@@ -723,12 +728,13 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 			geni_setup_m_cmd(gi2c->base, m_cmd, m_param);
 			if (mode == SE_DMA) {
 				ret = geni_se_tx_dma_prep(gi2c->wrapper_dev,
-							gi2c->base, msgs[i].buf,
+							gi2c->base, dma_buf,
 							msgs[i].len, &tx_dma);
 				if (ret) {
 					mode = FIFO_MODE;
 					ret = geni_se_select_mode(gi2c->base,
 								  mode);
+					i2c_release_dma_safe_msg_buf(&msgs[i], dma_buf);
 				}
 			}
 			if (mode == FIFO_MODE) /* Get FIFO IRQ */
@@ -768,6 +774,7 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 					      msgs[i].len);
 			geni_se_tx_dma_unprep(gi2c->wrapper_dev, tx_dma,
 					      msgs[i].len);
+			i2c_release_dma_safe_msg_buf(&msgs[i], dma_buf);
 		}
 		ret = gi2c->err;
 		if (gi2c->err) {
