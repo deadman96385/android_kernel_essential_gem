@@ -165,7 +165,7 @@ endif
 KBUILD_DTBS	:= dtbs
 
 ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
-export DTC_FLAGS := -@
+export DTC_FLAGS := -@ -H both
 endif
 
 all:	$(KBUILD_DTBS) $(KBUILD_TARGET)
@@ -178,6 +178,10 @@ Image.%: Image
 
 zinstall install:
 	$(Q)$(MAKE) $(build)=$(boot) $@
+
+# Delegate individual Qualcomm overlays to the directory declaring their bases.
+qcom/%.dtbo: scripts
+	$(Q)$(MAKE) $(build)=$(boot)/dts/qcom $(boot)/dts/$@
 
 %.dtb: scripts
 	$(Q)$(MAKE) $(build)=$(boot)/dts $(boot)/dts/$@
