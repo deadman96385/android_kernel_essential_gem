@@ -264,6 +264,7 @@ bool is_sde_rsc_available(int rsc_index);
  *          all other cases
  */
 enum sde_rsc_state get_sde_rsc_current_state(int rsc_index);
+int get_sde_rsc_primary_crtc(int rsc_index);
 
 #else
 
@@ -323,6 +324,11 @@ static inline void sde_rsc_unregister_event(struct sde_rsc_event *event)
 static inline bool is_sde_rsc_available(int rsc_index)
 {
 	return false;
+}
+
+static inline int get_sde_rsc_primary_crtc(int rsc_index)
+{
+	return SDE_RSC_INVALID_CRTC_ID;
 }
 
 static inline enum sde_rsc_state get_sde_rsc_current_state(int rsc_index)
