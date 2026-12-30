@@ -142,6 +142,134 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 	return rc;
 }
 
+#include <linux/cma.h>
+#include <linux/dma-contiguous.h>
+/* GEM calibration packets use one input mapping on the EEPROM device. */
+#define GEM_EEPROM_PAGE_SIZE	64
+#define GEM_EEPROM_WP_ADDR	0x8000
+#define GEM_EEPROM_WP_OFF	0x06
+#define GEM_EEPROM_WP_ON	0x0e
+
+/**
+ * cam_eeprom_write_memory - Send a calibration packet to the GEM EEPROM
+ * @e_ctrl: EEPROM device and memory map
+ * @cfg: Input mapping supplied by the camera service
+ *
+ * The packet is written page by page with write protection off. A failed
+ * page write returns before the protection is turned on again.
+ */
+static int cam_eeprom_write_memory(struct cam_eeprom_ctrl_t *e_ctrl,
+				  struct cam_buf_io_cfg *cfg)
+{
+	struct cam_sensor_i2c_reg_setting setting = { 0 };
+	struct cam_sensor_i2c_reg_array wp = { 0 };
+	struct cam_eeprom_memory_map_t *emap;
+	struct cam_eeprom_soc_private *priv;
+
+	struct page *regs;
+	uintptr_t addr;
+	size_t size;
+	uint8_t *src;
+	int rc, pos, i;
+
+	if (e_ctrl->cal_data.num_map != 1) {
+		CAM_ERR(CAM_EEPROM, "Invalid num_map: %d",
+			e_ctrl->cal_data.num_map);
+		return -EINVAL;
+	}
+
+	emap = e_ctrl->cal_data.map;
+	priv = e_ctrl->soc_info.soc_private;
+	rc = cam_mem_get_cpu_buf(cfg->mem_handle[0], &addr, &size);
+	if (rc) {
+		CAM_ERR(CAM_EEPROM, "Fail in get buffer: %d", rc);
+		return rc;
+	}
+
+	if (size <= cfg->offsets[0]) {
+		CAM_ERR(CAM_EEPROM, "Not enough buffer");
+		return -EINVAL;
+	}
+
+	src = (uint8_t *)addr;
+	CAM_DBG(CAM_EEPROM, "buf_addr : %pK, buf_size : %zu\n",
+		(void *)addr, size);
+
+	CAM_DBG(CAM_EEPROM, "slave-addr = 0x%X", emap->saddr);
+	if (emap->saddr) {
+		priv->i2c_info.slave_addr = emap->saddr;
+		rc = cam_eeprom_update_i2c_info(e_ctrl,
+			&priv->i2c_info);
+		if (rc) {
+			CAM_ERR(CAM_EEPROM,
+				"failed: to update i2c info rc %d", rc);
+			return rc;
+		}
+	}
+
+	setting.addr_type = CAMERA_SENSOR_I2C_TYPE_WORD;
+	setting.data_type = CAMERA_SENSOR_I2C_TYPE_BYTE;
+	setting.size = 1;
+	setting.delay = 5;
+	wp.reg_addr = GEM_EEPROM_WP_ADDR;
+	wp.reg_data = GEM_EEPROM_WP_OFF;
+	setting.reg_setting = &wp;
+	rc = camera_io_dev_write(&e_ctrl->io_master_info, &setting);
+	if (rc)
+		CAM_ERR(CAM_EEPROM, "write enable failed");
+
+	setting.addr_type = emap->mem.addr_type;
+	setting.data_type = emap->mem.data_type;
+	setting.delay = 5;
+
+	BUILD_BUG_ON(GEM_EEPROM_PAGE_SIZE *
+		     sizeof(*setting.reg_setting) > PAGE_SIZE);
+	regs = cma_alloc(dev_get_cma_area(e_ctrl->soc_info.dev),
+			 1, 0, GFP_KERNEL);
+	if (!regs) {
+		CAM_ERR(CAM_EEPROM, "Failed in allocating i2c_array");
+		return -ENOMEM;
+	}
+
+	setting.reg_setting = page_address(regs);
+	for (pos = 0; pos < size; pos += GEM_EEPROM_PAGE_SIZE) {
+		int count = min_t(size_t, size - pos,
+				     GEM_EEPROM_PAGE_SIZE);
+
+		setting.size = count;
+		for (i = 0; i < count; ++i) {
+			setting.reg_setting[i].reg_addr =
+				emap->mem.addr + pos + i;
+			setting.reg_setting[i].reg_data = src[pos + i];
+			setting.reg_setting[i].delay = emap->mem.delay;
+			setting.reg_setting[i].data_mask = 0;
+		}
+
+		rc = camera_io_dev_write_continuous(&e_ctrl->io_master_info,
+			&setting,
+			CAM_SENSOR_I2C_WRITE_BURST);
+		if (rc) {
+			CAM_ERR(CAM_EEPROM, "failed to write %d", rc);
+			goto release;
+		}
+	}
+
+	setting.addr_type = CAMERA_SENSOR_I2C_TYPE_WORD;
+	setting.data_type = CAMERA_SENSOR_I2C_TYPE_BYTE;
+	setting.size = 1;
+	setting.delay = 5;
+	wp.reg_addr = GEM_EEPROM_WP_ADDR;
+	wp.reg_data = GEM_EEPROM_WP_ON;
+	setting.reg_setting = &wp;
+	rc = camera_io_dev_write(&e_ctrl->io_master_info, &setting);
+	if (rc)
+		CAM_WARN(CAM_EEPROM, "write disable failed");
+	rc = 0;
+release:
+	cma_release(dev_get_cma_area(e_ctrl->soc_info.dev), regs, 1);
+	return rc;
+}
+
 /**
  * cam_eeprom_power_up - Power up eeprom hardware
  * @e_ctrl:     ctrl structure
@@ -802,6 +930,7 @@ rel_cmd_buf:
 static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 {
 	int32_t                         rc = 0;
+	struct cam_buf_io_cfg *io_cfg;
 	struct cam_control             *ioctl_ctrl = NULL;
 	struct cam_config_dev_cmd       dev_config;
 	uintptr_t                        generic_pkt_addr;
@@ -841,6 +970,8 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 	csl_packet = (struct cam_packet *)
 		(generic_pkt_addr + (uint32_t)dev_config.offset);
 
+	io_cfg = (struct cam_buf_io_cfg *)((uint8_t *)&csl_packet->payload +
+					  csl_packet->io_configs_offset);
 	if (cam_packet_util_validate_packet(csl_packet,
 		remain_len)) {
 		CAM_ERR(CAM_EEPROM, "Invalid packet params");
@@ -889,14 +1020,23 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 		}
 
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_CONFIG;
-		rc = cam_eeprom_read_memory(e_ctrl, &e_ctrl->cal_data);
-		if (rc) {
-			CAM_ERR(CAM_EEPROM,
-				"read_eeprom_memory failed");
-			goto power_down;
+
+		if (io_cfg->direction == CAM_BUF_INPUT) {
+			rc = cam_eeprom_write_memory(e_ctrl, io_cfg);
+			if (rc) {
+				CAM_ERR(CAM_EEPROM, "write_eeprom_memory failed");
+				goto power_down;
+			}
+		} else {
+			rc = cam_eeprom_read_memory(e_ctrl,
+				&e_ctrl->cal_data);
+			if (rc) {
+				CAM_ERR(CAM_EEPROM, "read_eeprom_memory failed");
+				goto power_down;
+			}
+			rc = cam_eeprom_get_cal_data(e_ctrl, csl_packet);
 		}
 
-		rc = cam_eeprom_get_cal_data(e_ctrl, csl_packet);
 		rc = cam_eeprom_power_down(e_ctrl);
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_ACQUIRE;
 		vfree(e_ctrl->cal_data.mapdata);
