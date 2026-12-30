@@ -2296,6 +2296,8 @@ static int sde_encoder_resource_control(struct drm_encoder *drm_enc,
 			SDE_DEBUG_ENC(sde_enc, "sw_event:%d, work cancelled\n",
 					sw_event);
 
+		msm_idle_set_state(drm_enc, true);
+
 		mutex_lock(&sde_enc->rc_lock);
 
 		/* return if the resource control is already in ON state */
@@ -2394,6 +2396,8 @@ static int sde_encoder_resource_control(struct drm_encoder *drm_enc,
 					sde_enc->cur_master->connector);
 		else
 			lp = SDE_MODE_DPMS_ON;
+
+		msm_idle_set_state(drm_enc, false);
 
 		if (lp == SDE_MODE_DPMS_LP2)
 			idle_pc_duration = IDLE_SHORT_TIMEOUT;

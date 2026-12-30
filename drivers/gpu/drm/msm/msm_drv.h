@@ -556,6 +556,15 @@ struct msm_drm_thread {
 	struct kthread_worker worker;
 };
 
+struct msm_idle_state {
+	/* Idle state is updated by frame completion in interrupt context. */
+	u32 idle_timeout_ms;
+	u32 idle_encoder_mask;
+	u32 active_encoders;
+	spinlock_t idle_lock;
+	struct delayed_work idle_work;
+};
+
 struct msm_drm_private {
 
 	struct drm_device *dev;
@@ -663,7 +672,11 @@ struct msm_drm_private {
 
 	/* update the flag when msm driver receives shutdown notification */
 	bool shutdown_in_progress;
+
+	struct msm_idle_state idle;
 };
+
+void msm_idle_set_state(struct drm_encoder *encoder, bool active);
 
 /* get struct msm_kms * from drm_device * */
 #define ddev_to_msm_kms(D) ((D) && (D)->dev_private ? \
