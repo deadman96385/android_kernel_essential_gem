@@ -19,6 +19,8 @@ ccflags-y += $(DISABLE_LTO)
 
 # Disable gcov profiling for VDSO code
 GCOV_PROFILE := n
+# The standalone vDSO cannot link the userspace profile runtime.
+KBUILD_CFLAGS_KERNEL := $(filter-out -fprofile-instr-%,$(KBUILD_CFLAGS_KERNEL))
 
 # Workaround for bare-metal (ELF) toolchains that neglect to pass -shared
 # down to collect2, resulting in silent corruption of the vDSO image.

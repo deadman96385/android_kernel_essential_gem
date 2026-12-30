@@ -611,6 +611,32 @@ config LD_DEAD_CODE_DATA_ELIMINATION
 	  sections (e.g., '.text.init'). Typically '.' in section names
 	  is used to distinguish them from label names / C identifiers.
 
+choice
+	prompt "Profile-guided optimization (PGO)"
+	default PGO_NONE
+
+config PGO_NONE
+	bool "None"
+	help
+	  Build without profile instrumentation or feedback.
+
+config PGO_CLANG_INSTRUMENT
+	bool "Instrument built-in code with Clang"
+	depends on ARM64
+	help
+	  Add Clang execution counters to built-in C code for offline
+	  profiling. Collect the profile separately and merge the training
+	  data with llvm-profdata before enabling profile feedback.
+
+config PGO_CLANG
+	bool "Use a Clang instrumentation profile"
+	depends on ARM64
+	help
+	  Optimize built-in code with a merged profile. Pass the path to
+	  the indexed profile to make as PGO_PROFDATA=/path/to/file.profdata.
+
+endchoice
+
 config LTO
 	def_bool n
 

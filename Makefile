@@ -830,6 +830,14 @@ KBUILD_CFLAGS	+= $(call cc-option,-ffunction-sections,)
 KBUILD_CFLAGS	+= $(call cc-option,-fdata-sections,)
 endif
 
+# Keep profiling flags off the host utilities and loadable modules.
+ifdef CONFIG_PGO_CLANG_INSTRUMENT
+KBUILD_CFLAGS_KERNEL += -fprofile-instr-generate
+endif
+ifdef CONFIG_PGO_CLANG
+KBUILD_CFLAGS_KERNEL += -fprofile-instr-use=$(abspath $(PGO_PROFDATA))
+endif
+
 ifdef CONFIG_LTO_CLANG
 lto-clang-flags	:= -flto -fvisibility=hidden
 
@@ -1211,6 +1219,14 @@ endif
 # CC_STACKPROTECTOR_STRONG! Why did it build with _REGULAR?!")
 PHONY += prepare-compiler-check
 prepare-compiler-check: FORCE
+ifneq ($(filter y,$(CONFIG_PGO_CLANG_INSTRUMENT) $(CONFIG_PGO_CLANG)),)
+  ifneq ($(cc-name),clang)
+	@echo "Clang is required for profile-guided optimization" >&2 && exit 1
+  endif
+endif
+ifdef CONFIG_PGO_CLANG
+	@test -f "$(PGO_PROFDATA)" || { echo "Set PGO_PROFDATA to a merged Clang profile" >&2; exit 1; }
+endif
 # Make sure we're using a supported toolchain with LTO_CLANG
 ifdef CONFIG_LTO_CLANG
   ifneq ($(call clang-ifversion, -ge, 0500, y), y)
