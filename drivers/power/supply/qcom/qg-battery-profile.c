@@ -264,7 +264,7 @@ static int qg_parse_battery_profile(struct qg_battery_data *battery)
 		if (!node) {
 			pr_err("%s table not found\n", table[i].table_name);
 			rc = -ENODEV;
-			goto cleanup;
+			return rc;
 		}
 
 		rc = get_length(node, &cols, "qcom,lut-col-legend", false);
