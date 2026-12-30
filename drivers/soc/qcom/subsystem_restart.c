@@ -51,6 +51,9 @@ module_param(disable_restart_work, uint, 0644);
 static int enable_debug;
 module_param(enable_debug, int, 0644);
 
+static int force_shutdown_modem;
+module_param(force_shutdown_modem, int, 0644);
+
 /* The maximum shutdown timeout is the product of MAX_LOOPS and DELAY_MS. */
 #define SHUTDOWN_ACK_MAX_LOOPS	100
 #define SHUTDOWN_ACK_DELAY_MS	100
@@ -880,10 +883,13 @@ static int subsys_start(struct subsys_device *subsys)
 static void subsys_stop(struct subsys_device *subsys)
 {
 	const char *name = subsys->desc->name;
+	bool modem = !strncmp(subsys->desc->fw_name, "modem", 5);
 
 	notify_each_subsys_device(&subsys, 1, SUBSYS_BEFORE_SHUTDOWN, NULL);
 	reinit_completion(&subsys->shutdown_ack);
-	if (!of_property_read_bool(subsys->desc->dev->of_node,
+	if (modem && force_shutdown_modem == 1) {
+		pr_err("Disable shutdown for modem subsystem\n");
+	} else if (!of_property_read_bool(subsys->desc->dev->of_node,
 					"qcom,pil-force-shutdown")) {
 		subsys_set_state(subsys, SUBSYS_OFFLINING);
 		setup_timeout(NULL, subsys->desc,
