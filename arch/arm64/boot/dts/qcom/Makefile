@@ -147,6 +147,8 @@ ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
 		sdmmagpie-idp-overlay.dtbo \
 		sdmmagpie-atp-overlay.dtbo \
 		sdmmagpie-rumi-overlay.dtbo \
+		sdmmagpie-gem-evt1-overlay.dtbo \
+		sdmmagpie-gem-evt2-overlay.dtbo \
 		sdmmagpie-qrd-overlay.dtbo \
 		sdmmagpiep-idp-overlay.dtbo \
 		sdmmagpiep-atp-overlay.dtbo \
@@ -158,6 +160,8 @@ ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
 sdmmagpie-idp-overlay.dtbo-base := sdmmagpie.dtb
 sdmmagpie-atp-overlay.dtbo-base := sdmmagpie.dtb
 sdmmagpie-rumi-overlay.dtbo-base := sdmmagpie.dtb
+sdmmagpie-gem-evt1-overlay.dtbo-base := sdmmagpie.dtb
+sdmmagpie-gem-evt2-overlay.dtbo-base := sdmmagpie.dtb
 sdmmagpie-qrd-overlay.dtbo-base := sdmmagpie.dtb
 sdmmagpiep-idp-overlay.dtbo-base := sdmmagpiep.dtb
 sdmmagpiep-atp-overlay.dtbo-base := sdmmagpiep.dtb

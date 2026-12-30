@@ -1,0 +1,13 @@
+/* Essential GEM EVT2 board. */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	model = "Essential GEM - EVT2";
+	compatible = "qcom,sdmmagpie-qrd", "qcom,sdmmagpie", "qcom,qrd";
+	qcom,msm-id = <0x16d 0x00>;
+	qcom,board-id = <0x05 0x02>;
+};
+
+#include "sdmmagpie-gem.dtsi"
