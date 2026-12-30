@@ -54,7 +54,7 @@ enum {
 	HW_PLATFORM_FFA     = 2,
 	HW_PLATFORM_FLUID   = 3,
 	HW_PLATFORM_SVLTE_FFA	= 4,
-	HW_PLATFORM_SVLTE_SURF	= 5,
+	HW_PLATFORM_GEM	= 5,
 	HW_PLATFORM_MTP_MDM = 7,
 	HW_PLATFORM_MTP  = 8,
 	HW_PLATFORM_LIQUID  = 9,
@@ -79,7 +79,7 @@ const char *hw_platform[] = {
 	[HW_PLATFORM_FFA] = "FFA",
 	[HW_PLATFORM_FLUID] = "Fluid",
 	[HW_PLATFORM_SVLTE_FFA] = "SVLTE_FFA",
-	[HW_PLATFORM_SVLTE_SURF] = "SLVTE_SURF",
+	[HW_PLATFORM_GEM] = "GEM",
 	[HW_PLATFORM_MTP_MDM] = "MDM_MTP_NO_DISPLAY",
 	[HW_PLATFORM_MTP] = "MTP",
 	[HW_PLATFORM_RCM] = "RCM",
@@ -102,20 +102,6 @@ enum {
 };
 
 enum {
-	PLATFORM_SUBTYPE_ADP_V1 = 0x0,
-	PLATFORM_SUBTYPE_ADP_V2 = 0x1,
-	PLATFORM_SUBTYPE_ADP_AIR_V1 = 0x2,
-	PLATFORM_SUBTYPE_ADP_INVALID,
-};
-
-const char *adp_hw_platform_subtype[] = {
-	[PLATFORM_SUBTYPE_ADP_V1] = "ADP_V1",
-	[PLATFORM_SUBTYPE_ADP_V2] = "ADP_V2",
-	[PLATFORM_SUBTYPE_ADP_AIR_V1] = "ADP_AIR_V1",
-	[PLATFORM_SUBTYPE_ADP_INVALID] = "INVALID",
-};
-
-enum {
 	PLATFORM_SUBTYPE_QRD = 0x0,
 	PLATFORM_SUBTYPE_SKUAA = 0x1,
 	PLATFORM_SUBTYPE_SKUF = 0x2,
@@ -130,6 +116,34 @@ const char *qrd_hw_platform_subtype[] = {
 	[PLATFORM_SUBTYPE_SKUF] = "SKUF",
 	[PLATFORM_SUBTYPE_SKUAB] = "SKUAB",
 	[PLATFORM_SUBTYPE_SKUG] = "SKUG",
+	[PLATFORM_SUBTYPE_QRD_INVALID] = "INVALID",
+};
+
+enum {
+	PLATFORM_SUBTYPE_ADP_V1 = 0x0,
+	PLATFORM_SUBTYPE_ADP_V2 = 0x1,
+	PLATFORM_SUBTYPE_ADP_AIR_V1 = 0x2,
+	PLATFORM_SUBTYPE_ADP_INVALID,
+};
+
+const char *adp_hw_platform_subtype[] = {
+	[PLATFORM_SUBTYPE_ADP_V1] = "ADP_V1",
+	[PLATFORM_SUBTYPE_ADP_V2] = "ADP_V2",
+	[PLATFORM_SUBTYPE_ADP_AIR_V1] = "ADP_AIR_V1",
+	[PLATFORM_SUBTYPE_ADP_INVALID] = "INVALID",
+};
+
+enum {
+	PLATFORM_SUBTYPE_GEM_PROTO,
+	PLATFORM_SUBTYPE_GEM_EVT1,
+	PLATFORM_SUBTYPE_GEM_EVT2,
+	PLATFORM_SUBTYPE_GEM_INVALID,
+};
+
+const char *gem_hw_platform_subtype[] = {
+	[PLATFORM_SUBTYPE_GEM_PROTO] = "PROTO",
+	[PLATFORM_SUBTYPE_GEM_EVT1] = "EVT1",
+	[PLATFORM_SUBTYPE_GEM_EVT2] = "EVT2",
 	[PLATFORM_SUBTYPE_QRD_INVALID] = "INVALID",
 };
 
@@ -524,10 +538,15 @@ static uint32_t socinfo_get_accessory_chip(void)
 
 uint32_t socinfo_get_platform_subtype(void)
 {
-	return socinfo ?
-		(socinfo_format >= SOCINFO_VERSION(0, 6) ?
-			socinfo->v0_6.hw_platform_subtype : 0)
-		: 0;
+	u32 subtype;
+
+	/* GEM overlays encode the hardware revision in the second board cell. */
+	if (of_property_read_u32_index(of_root, "qcom,board-id", 1, &subtype)) {
+		printk("%s: failed to retrieve HW ID\n", __func__);
+		return 0;
+	}
+
+	return subtype;
 }
 
 static uint32_t socinfo_get_foundry_id(void)
@@ -746,6 +765,14 @@ msm_get_platform_subtype(struct device *dev,
 		}
 		return snprintf(buf, PAGE_SIZE, "%-.32s\n",
 					adp_hw_platform_subtype[hw_subtype]);
+	}
+	if (socinfo_get_platform_type() == HW_PLATFORM_GEM) {
+		if (hw_subtype >= PLATFORM_SUBTYPE_GEM_INVALID) {
+			pr_err("Invalid hardware platform sub type for adp found\n");
+			hw_subtype = PLATFORM_SUBTYPE_GEM_INVALID;
+		}
+		return snprintf(buf, PAGE_SIZE, "%-.32s\n",
+					gem_hw_platform_subtype[hw_subtype]);
 	} else {
 		if (hw_subtype >= PLATFORM_SUBTYPE_INVALID) {
 			pr_err("Invalid hardware platform subtype\n");
