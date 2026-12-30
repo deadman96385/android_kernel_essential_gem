@@ -1100,7 +1100,7 @@ static int ipa3_wwan_change_mtu(struct net_device *dev, int new_mtu)
  * later
  * -EFAULT: Error while transmitting the skb
  */
-static int ipa3_wwan_xmit(struct sk_buff *skb, struct net_device *dev)
+static netdev_tx_t ipa3_wwan_xmit(struct sk_buff *skb, struct net_device *dev)
 {
 	int ret = 0;
 	bool qmap_check;
@@ -1180,7 +1180,14 @@ send:
 		spin_unlock_irqrestore(&wwan_ptr->lock, flags);
 		return NETDEV_TX_OK;
 	}
+
+	/*
+	 * Count the packet before releasing the lock so that suspend
+	 * cannot run while the transmit is in progress.
+	 */
+	atomic_inc(&wwan_ptr->outstanding_pkts);
 	/* IPA_RM checking end */
+	spin_unlock_irqrestore(&wwan_ptr->lock, flags);
 
 	/*
 	 * both data packets and command will be routed to
@@ -1188,19 +1195,18 @@ send:
 	 */
 	ret = ipa3_tx_dp(IPA_CLIENT_APPS_WAN_PROD, skb, NULL);
 	if (ret) {
+		atomic_dec(&wwan_ptr->outstanding_pkts);
 		if (ret == -EPIPE) {
 			IPAWANERR_RL("[%s] fatal: pipe is not valid\n",
 				dev->name);
 			dev_kfree_skb_any(skb);
 			dev->stats.tx_dropped++;
-			spin_unlock_irqrestore(&wwan_ptr->lock, flags);
 			return NETDEV_TX_OK;
 		}
 		ret = NETDEV_TX_BUSY;
 		goto out;
 	}
 
-	atomic_inc(&wwan_ptr->outstanding_pkts);
 	dev->stats.tx_packets++;
 	dev->stats.tx_bytes += skb->len;
 	ret = NETDEV_TX_OK;
@@ -1214,7 +1220,6 @@ out:
 				IPA_RM_RESOURCE_WWAN_0_PROD);
 		}
 	}
-	spin_unlock_irqrestore(&wwan_ptr->lock, flags);
 	return ret;
 }
 
