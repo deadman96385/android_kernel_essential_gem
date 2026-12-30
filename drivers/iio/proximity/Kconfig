@@ -69,4 +69,13 @@ config SRF08
 	  To compile this driver as a module, choose M here: the
 	  module will be called srf08.
 
+config SX931X
+	tristate "Semtech SX931x capacitive proximity sensor"
+	depends on I2C && OF
+	select IIO_BUFFER
+	select IIO_TRIGGERED_BUFFER
+	select REGMAP_I2C
+	help
+	  Enable proximity events and buffered measurements on the SX9310.
+
 endmenu
