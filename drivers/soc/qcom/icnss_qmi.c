@@ -1268,6 +1268,11 @@ int icnss_send_wlan_enable_to_fw(struct icnss_priv *priv,
 	u32 i;
 	int ret;
 
+	/*
+	 * Send the pending OFF request before configuring WLAN again.
+	 */
+	wlfw_wlan_mode_send_sync_msg(priv, QMI_WLFW_OFF_V01);
+
 	icnss_pr_dbg("Mode: %d, config: %pK, host_version: %s\n",
 		     mode, config, host_version);
 
@@ -1336,9 +1341,8 @@ out:
 
 int icnss_send_wlan_disable_to_fw(struct icnss_priv *priv)
 {
-	enum wlfw_driver_mode_enum_v01 mode = QMI_WLFW_OFF_V01;
-
-	return wlfw_wlan_mode_send_sync_msg(priv, mode);
+	clear_bit(ICNSS_MODE_ON, &priv->state);
+	return 0;
 }
 
 
