@@ -277,6 +277,156 @@ static int vblank_ctrl_queue_work(struct msm_drm_private *priv,
 	return 0;
 }
 
+static ssize_t idle_encoder_mask_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct drm_device *ddev = dev_get_drvdata(dev);
+	struct msm_drm_private *priv = ddev->dev_private;
+
+	return snprintf(buf, PAGE_SIZE, "0x%x\n",
+			READ_ONCE(priv->idle.idle_encoder_mask));
+}
+
+static ssize_t idle_encoder_mask_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct drm_device *ddev = dev_get_drvdata(dev);
+	struct msm_drm_private *priv = ddev->dev_private;
+	unsigned long flags;
+	u32 mask;
+	int ret;
+
+	ret = kstrtou32(buf, 10, &mask);
+
+	if (ret)
+		return ret;
+
+	spin_lock_irqsave(&priv->idle.idle_lock, flags);
+	priv->idle.idle_encoder_mask = mask;
+	priv->idle.active_encoders &= mask;
+	spin_unlock_irqrestore(&priv->idle.idle_lock, flags);
+	return count;
+}
+
+static DEVICE_ATTR_RW(idle_encoder_mask);
+
+static ssize_t idle_timeout_ms_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct drm_device *ddev = dev_get_drvdata(dev);
+	struct msm_drm_private *priv = ddev->dev_private;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n",
+			READ_ONCE(priv->idle.idle_timeout_ms));
+}
+
+static ssize_t idle_timeout_ms_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct drm_device *ddev = dev_get_drvdata(dev);
+	struct msm_drm_private *priv = ddev->dev_private;
+	unsigned long flags;
+	u32 timeout;
+	int ret;
+
+	ret = kstrtou32(buf, 10, &timeout);
+
+	if (ret)
+		return ret;
+
+	spin_lock_irqsave(&priv->idle.idle_lock, flags);
+	priv->idle.idle_timeout_ms = timeout;
+	spin_unlock_irqrestore(&priv->idle.idle_lock, flags);
+	return count;
+}
+
+static DEVICE_ATTR_RW(idle_timeout_ms);
+
+static ssize_t idle_state_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct drm_device *ddev = dev_get_drvdata(dev);
+	struct msm_drm_private *priv = ddev->dev_private;
+	unsigned long flags;
+	const char *state;
+	u32 active;
+
+	spin_lock_irqsave(&priv->idle.idle_lock, flags);
+	active = priv->idle.active_encoders;
+	if (active)
+		state = "active";
+	else if (delayed_work_pending(&priv->idle.idle_work))
+		state = "pending";
+	else
+		state = "idle";
+	spin_unlock_irqrestore(&priv->idle.idle_lock, flags);
+
+	if (active)
+		return scnprintf(buf, PAGE_SIZE, "%s (0x%x)\n", state,
+				 READ_ONCE(priv->idle.active_encoders));
+	return scnprintf(buf, PAGE_SIZE, "%s\n", state);
+}
+
+static DEVICE_ATTR_RO(idle_state);
+
+static const struct attribute *msm_idle_attrs[] = {
+	&dev_attr_idle_encoder_mask.attr,
+	&dev_attr_idle_timeout_ms.attr,
+	&dev_attr_idle_state.attr,
+	NULL,
+};
+
+static void msm_idle_work(struct work_struct *work)
+{
+	struct msm_idle_state *idle = container_of(to_delayed_work(work),
+			struct msm_idle_state, idle_work);
+	struct msm_drm_private *priv = container_of(idle,
+			struct msm_drm_private, idle);
+
+	if (!READ_ONCE(idle->active_encoders))
+		sysfs_notify(&priv->dev->dev->kobj, NULL, "idle_state");
+}
+
+static void msm_idle_init(struct drm_device *ddev)
+{
+	struct msm_drm_private *priv = ddev->dev_private;
+	struct msm_idle_state *idle = &priv->idle;
+	int ret;
+
+	ret = sysfs_create_files(&ddev->dev->kobj, msm_idle_attrs);
+	if (ret < 0)
+		pr_warn("failed to create idle state file");
+
+	INIT_DELAYED_WORK(&idle->idle_work, msm_idle_work);
+	spin_lock_init(&idle->idle_lock);
+}
+
+/*
+ * Only encoders selected by the idle mask participate in idle reporting.
+ * An active encoder cancels a pending transition to idle.
+ */
+void msm_idle_set_state(struct drm_encoder *encoder, bool active)
+{
+	struct msm_drm_private *priv = encoder->dev->dev_private;
+	u32 bit = 1U << drm_encoder_index(encoder);
+	unsigned long flags;
+
+	spin_lock_irqsave(&priv->idle.idle_lock, flags);
+	if (priv->idle.idle_encoder_mask & bit) {
+		if (active)
+			priv->idle.active_encoders |= bit;
+		else
+			priv->idle.active_encoders &= ~bit;
+
+		if (!active && priv->idle.idle_timeout_ms && !priv->idle.active_encoders)
+			mod_delayed_work(system_wq, &priv->idle.idle_work,
+					msecs_to_jiffies(priv->idle.idle_timeout_ms));
+		else
+			cancel_delayed_work(&priv->idle.idle_work);
+	}
+	spin_unlock_irqrestore(&priv->idle.idle_lock, flags);
+}
+
 static int msm_drm_uninit(struct device *dev)
 {
 	struct platform_device *pdev = to_platform_device(dev);
@@ -551,6 +701,8 @@ static int msm_drm_init(struct device *dev, struct drm_driver *drv)
 		dev_err(dev, "failed to init sde dbg: %d\n", ret);
 		goto dbg_init_fail;
 	}
+
+	msm_idle_init(ddev);
 
 	/* Bind all our sub-components: */
 	ret = msm_component_bind_all(dev, ddev);
