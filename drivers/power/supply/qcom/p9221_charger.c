@@ -29,7 +29,9 @@
 #include <linux/pmic-voter.h>
 #include "p9221_charger.h"
 
+#define P9225_CHIP_ID			0x9225
 #define P9221_TX_TIMEOUT_MS		(20 * 1000)
+#define P9221_DCIN_PON_DELAY_MS		250
 #define P9221_DCIN_TIMEOUT_MS		(2 * 1000)
 #define P9221_VRECT_TIMEOUT_MS		(2 * 1000)
 #define P9221_NOTIFIER_DELAY_MS		80
@@ -859,6 +861,8 @@ static void p9221_set_offline(struct p9221_charger_data *charger)
 			dev_err(&charger->client->dev,
 				"Could not vote DC_ICL %d\n", ret);
 	}
+	mod_delayed_work(system_wq, &charger->dcin_pon_work,
+			 msecs_to_jiffies(P9221_DCIN_PON_DELAY_MS));
 }
 
 static void p9221_tx_work(struct work_struct *work)
@@ -881,6 +885,37 @@ static void p9221_vrect_timer_handler(unsigned long data)
 	dev_info(&charger->client->dev,
 		 "timeout waiting for VRECT, online=%d\n", charger->online);
 	pm_relax(charger->dev);
+}
+
+/*
+ * Check for a stuck DC input after losing the wireless field.
+ */
+static void p9221_dcin_pon_work(struct work_struct *work)
+{
+	struct p9221_charger_data *charger = container_of(work,
+			struct p9221_charger_data, dcin_pon_work.work);
+	union power_supply_propval prop;
+	int ret;
+
+	ret = power_supply_get_property(charger->dc_psy,
+					POWER_SUPPLY_PROP_DC_RESET, &prop);
+	if (ret < 0) {
+		dev_err(&charger->client->dev,
+			"Error getting charging status: %d\n", ret);
+		return;
+	}
+
+	if (!prop.intval)
+		return;
+
+	ret = power_supply_set_property(charger->dc_psy,
+					POWER_SUPPLY_PROP_DC_RESET, &prop);
+	if (ret < 0)
+		dev_err(&charger->client->dev,
+			"unable to set DC_RESET, ret=%d", ret);
+
+	schedule_delayed_work(&charger->dcin_pon_work,
+			      msecs_to_jiffies(P9221_DCIN_TIMEOUT_MS));
 }
 
 static void p9221_dcin_work(struct work_struct *work)
@@ -923,10 +958,8 @@ static const char *p9221_get_tx_id_str(struct p9221_charger_data *charger)
 					"Failed to read txid %d\n", ret);
 		} else {
 			/*
-			 * If pp_buf_valid is true, we have received a serial
-			 * number from the Tx, copy it to tx_id. (pp_buf_valid
-			 * is left true here until we go offline as we may
-			 * read this multiple times.)
+			 * Cache the transmitter serial number. Keep the packet valid
+			 * for subsequent reads until the charger goes offline.
 			 */
 			if (charger->pp_buf_valid &&
 			    sizeof(tx_id) <= P9221R5_MAX_PP_BUF_SIZE)
@@ -1089,7 +1122,7 @@ static int p9221_enable_interrupts(struct p9221_charger_data *charger)
 	else
 		mask = P9221_STAT_LIMIT_MASK;
 
-	mask |= P9221_STAT_VRECT;
+	mask |= P9221_STAT_VRECT | P9221_STAT_ACMISSING;
 
 	ret = p9221_clear_interrupts(charger, mask);
 	if (ret)
@@ -1610,6 +1643,7 @@ static ssize_t p9221_store_data(struct device *dev,
 	int i = 0;
 	int ret = 0;
 	char *data;
+	char *tmp_buf;
 
 	if (!charger->count || (charger->addr > (0xFFFF - charger->count)))
 		return -EINVAL;
@@ -1617,7 +1651,8 @@ static ssize_t p9221_store_data(struct device *dev,
 	if (!charger->online)
 		return -ENODEV;
 
-	data = kmalloc(strlen(buf) + 1, GFP_KERNEL);
+	tmp_buf = kmalloc(strlen(buf) + 1, GFP_KERNEL);
+	data = tmp_buf;
 	if (!data)
 		return -ENOMEM;
 
@@ -1642,7 +1677,7 @@ static ssize_t p9221_store_data(struct device *dev,
 	ret = count;
 
 out:
-	kfree(data);
+	kfree(tmp_buf);
 	return ret;
 }
 
@@ -2027,6 +2062,12 @@ static irqreturn_t p9221_irq_thread(int irq, void *irq_data)
 		}
 	}
 
+	if (irq_src & P9221_STAT_ACMISSING) {
+		dev_info(&charger->client->dev, "Received ACMISSING\n");
+		schedule_delayed_work(&charger->dcin_pon_work,
+				      msecs_to_jiffies(P9221_DCIN_PON_DELAY_MS));
+	}
+
 	if (p9221_is_r5(charger))
 		p9221r5_irq_handler(charger, irq_src);
 	else
@@ -2172,6 +2213,7 @@ static const struct power_supply_desc p9221_psy_desc = {
 	.get_property = p9221_get_property,
 	.set_property = p9221_set_property,
 	.property_is_writeable = p9221_prop_is_writeable,
+	.no_thermal = true,
 };
 
 static int p9221_charger_probe(struct i2c_client *client,
@@ -2223,6 +2265,7 @@ static int p9221_charger_probe(struct i2c_client *client,
 		    (unsigned long)charger);
 	INIT_DELAYED_WORK(&charger->dcin_work, p9221_dcin_work);
 	INIT_DELAYED_WORK(&charger->tx_work, p9221_tx_work);
+	INIT_DELAYED_WORK(&charger->dcin_pon_work, p9221_dcin_pon_work);
 
 	/* Default to R5+ */
 	charger->cust_id = 5;
@@ -2239,8 +2282,8 @@ static int p9221_charger_probe(struct i2c_client *client,
 
 	/* Test to see if the charger is online */
 	ret = p9221_reg_read_16(charger, P9221_CHIP_ID_REG, &chip_id);
-	if (ret == 0 && chip_id == P9221_CHIP_ID) {
-		dev_info(&client->dev, "Charger online id:%04x\n", chip_id);
+	if (ret == 0) {
+		dev_info(&client->dev, "Charger online id: %04x\n", chip_id);
 		/* set charger->online=true, will ignore first VRECTON IRQ */
 		p9221_set_online(charger);
 	} else {
@@ -2312,7 +2355,7 @@ static int p9221_charger_probe(struct i2c_client *client,
 
 	dev_info(&client->dev, "P9221 Charger Driver Loaded\n");
 
-	if (chip_id == P9221_CHIP_ID) {
+	if (chip_id == P9221_CHIP_ID || chip_id == P9225_CHIP_ID) {
 		charger->dc_psy = power_supply_get_by_name("dc");
 		if (charger->dc_psy)
 			power_supply_changed(charger->dc_psy);
@@ -2327,6 +2370,7 @@ static int p9221_charger_remove(struct i2c_client *client)
 
 	cancel_delayed_work_sync(&charger->dcin_work);
 	cancel_delayed_work_sync(&charger->tx_work);
+	cancel_delayed_work_sync(&charger->dcin_pon_work);
 	del_timer_sync(&charger->vrect_timer);
 	device_init_wakeup(charger->dev, false);
 	cancel_delayed_work_sync(&charger->notifier_work);

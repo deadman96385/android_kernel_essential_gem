@@ -285,6 +285,7 @@ struct p9221_charger_data {
 	bool				check_det;
 	int				last_capacity;
 	bool				resume_complete;
+	struct delayed_work		dcin_pon_work;
 };
 
 struct p9221_prop_reg_map_entry {
