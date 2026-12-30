@@ -2244,6 +2244,51 @@ void i2c_put_adapter(struct i2c_adapter *adap)
 }
 EXPORT_SYMBOL(i2c_put_adapter);
 
+/**
+ * i2c_get_dma_safe_msg_buf - obtain a DMA buffer for one transaction
+ * @msg: transfer request and caller-owned buffer
+ * @threshold: minimum transfer size for DMA
+ *
+ * Use this in process context. A message already marked DMA safe can
+ * use its original buffer. Otherwise allocate a temporary buffer for
+ * reads or copy the payload for writes. Pair a successful request with
+ * i2c_release_dma_safe_msg_buf() once the transfer has finished.
+ *
+ * Return: a DMA buffer, or NULL to fall back to a FIFO transfer.
+ */
+u8 *i2c_get_dma_safe_msg_buf(struct i2c_msg *msg, unsigned int threshold)
+{
+	if (msg->len < threshold)
+		return NULL;
+	if (msg->flags & I2C_M_DMA_SAFE)
+		return msg->buf;
+
+	pr_debug("using bounce buffer for addr=0x%02x, len=%d\n",
+		 msg->addr, msg->len);
+	if (msg->flags & I2C_M_RD)
+		return kzalloc(msg->len, GFP_KERNEL);
+	return kmemdup(msg->buf, msg->len, GFP_KERNEL);
+}
+EXPORT_SYMBOL_GPL(i2c_get_dma_safe_msg_buf);
+
+/**
+ * i2c_release_dma_safe_msg_buf - finish a buffered transfer
+ * @msg: original transaction
+ * @buf: buffer returned by i2c_get_dma_safe_msg_buf()
+ *
+ * Copy received data to the caller before releasing a temporary buffer.
+ * The original message buffer always remains owned by the caller.
+ */
+void i2c_release_dma_safe_msg_buf(struct i2c_msg *msg, u8 *buf)
+{
+	if (!buf || buf == msg->buf)
+		return;
+	if (msg->flags & I2C_M_RD)
+		memcpy(msg->buf, buf, msg->len);
+	kfree(buf);
+}
+EXPORT_SYMBOL_GPL(i2c_release_dma_safe_msg_buf);
+
 MODULE_AUTHOR("Simon G. Vogl <simon@tk.uni-linz.ac.at>");
 MODULE_DESCRIPTION("I2C-Bus main module");
 MODULE_LICENSE("GPL");
