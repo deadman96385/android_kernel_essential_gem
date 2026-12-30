@@ -1537,6 +1537,55 @@ static int smblib_set_moisture_protection(struct smb_charger *chg,
 	return rc;
 }
 
+/**
+ * smblib_set_icl_current_override() - Program the USB input limit
+ * @chg: SMB5 charger
+ * @icl_ua: requested limit in microamps
+ *
+ * Start at SDP current before selecting the high-current setting.
+ *
+ * Return: zero on success or the first reported error.
+ */
+int smblib_set_icl_current_override(struct smb_charger *chg, int icl_ua)
+{
+	int rc;
+
+	/* Start with SDP current before programming the input limit. */
+	set_sdp_current(chg, USBIN_100MA);
+	rc = smblib_set_charge_param(chg, &chg->param.usb_icl, icl_ua);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't set HC ICL rc=%d\n", rc);
+		return rc;
+	}
+
+	smblib_masked_write(chg, USBIN_ICL_OPTIONS_REG,
+			USBIN_MODE_CHG_BIT, USBIN_MODE_CHG_BIT);
+	rc = smblib_icl_override(chg, SW_OVERRIDE_USB51_MODE);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't set ICL override rc=%d\n", rc);
+		return rc;
+	}
+
+	rc = smblib_set_usb_suspend(chg, false);
+	if (rc < 0)
+		smblib_err(chg, "Couldn't resume input rc=%d\n", rc);
+
+	return rc;
+}
+
+int smblib_get_icl_current_override(struct smb_charger *chg, int *icl_ua)
+{
+	int rc;
+
+	rc = smblib_get_charge_param(chg, &chg->param.usb_icl, icl_ua);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't get HC ICL rc=%d\n", rc);
+		return rc;
+	}
+
+	return 0;
+}
+
 /*********************
  * VOTABLE CALLBACKS *
  *********************/
@@ -1553,6 +1602,39 @@ static int smblib_smb_disable_override_vote_callback(struct votable *votable,
 	if (rc < 0)
 		smblib_err(chg, "Couldn't configure SMB_EN, rc=%d\n", rc);
 
+	return rc;
+}
+
+static int smblib_dc_icl_vote_callback(struct votable *votable, void *data,
+			int icl_ua, const char *client)
+{
+	struct smb_charger *chg = data;
+	int rc = 0;
+	bool suspend;
+
+	if (icl_ua < 0) {
+		smblib_dbg(chg, PR_MISC, "No Voter hence suspending\n");
+		icl_ua = 0;
+	}
+
+	suspend = (icl_ua <= USBIN_25MA);
+	if (suspend)
+		goto suspend;
+
+	rc = smblib_set_charge_param(chg, &chg->param.dc_icl, icl_ua);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't set DC input current limit rc=%d\n",
+			rc);
+		return rc;
+	}
+
+suspend:
+	rc = vote(chg->dc_suspend_votable, USER_VOTER, suspend, 0);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't vote to %s DC rc=%d\n",
+			suspend ? "suspend" : "resume", rc);
+		return rc;
+	}
 	return rc;
 }
 
@@ -2848,6 +2930,27 @@ int smblib_get_prop_voltage_wls_output(struct smb_charger *chg,
 	return rc;
 }
 
+int smblib_get_prop_dc_in_pon(struct smb_charger *chg,
+				union power_supply_propval *val)
+{
+	int rc;
+	u8 stat;
+
+	if (chg->smb_version == PMI632_SUBTYPE) {
+		val->intval = 0;
+		return 0;
+	}
+
+	rc = smblib_read(chg, DCIN_BASE + INT_RT_STS_OFFSET, &stat);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't read DCIN_RT_STS rc=%d\n", rc);
+		return rc;
+	}
+
+	val->intval = stat & DCIN_PON_RT_STS_BIT;
+	return !!val->intval;
+}
+
 int smblib_get_prop_dc_present(struct smb_charger *chg,
 				union power_supply_propval *val)
 {
@@ -2869,6 +2972,7 @@ int smblib_get_prop_dc_present(struct smb_charger *chg,
 	return 0;
 }
 
+/* Termination may suspend input while the DC supply is still present. */
 int smblib_get_prop_dc_online(struct smb_charger *chg,
 			       union power_supply_propval *val)
 {
@@ -2909,7 +3013,8 @@ int smblib_get_prop_dc_online(struct smb_charger *chg,
 int smblib_get_prop_dc_current_max(struct smb_charger *chg,
 				    union power_supply_propval *val)
 {
-	return smblib_get_charge_param(chg, &chg->param.dc_icl, &val->intval);
+	val->intval = get_effective_result(chg->dc_icl_votable);
+	return 0;
 }
 
 int smblib_get_prop_dc_voltage_max(struct smb_charger *chg,
@@ -2946,9 +3051,12 @@ int smblib_get_prop_dc_voltage_now(struct smb_charger *chg,
 int smblib_set_prop_dc_current_max(struct smb_charger *chg,
 				    const union power_supply_propval *val)
 {
-	return smblib_set_charge_param(chg, &chg->param.dc_icl, val->intval);
+	return vote(chg->dc_icl_votable, USER_VOTER, true, val->intval);
 }
 
+/*
+ * The wireless receiver exposes output voltage through its regulator property.
+ */
 int smblib_set_prop_voltage_wls_output(struct smb_charger *chg,
 				    const union power_supply_propval *val)
 {
@@ -2972,14 +3080,22 @@ int smblib_set_prop_voltage_wls_output(struct smb_charger *chg,
 	return rc;
 }
 
+/* Serialize removal detection and skip a completed reset. */
 int smblib_set_prop_dc_reset(struct smb_charger *chg)
 {
 	int rc;
 
+	mutex_lock(&chg->dc_reset_lock);
+	if (chg->dc_reset_done) {
+		smblib_dbg(chg, PR_MISC, "DC reset skipped\n");
+		rc = -EAGAIN;
+		goto out;
+	}
+
 	rc = vote(chg->dc_suspend_votable, VOUT_VOTER, true, 0);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't suspend DC rc=%d\n", rc);
-		return rc;
+		goto out;
 	}
 
 	rc = smblib_masked_write(chg, DCIN_CMD_IL_REG, DCIN_EN_MASK,
@@ -2987,14 +3103,14 @@ int smblib_set_prop_dc_reset(struct smb_charger *chg)
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't set DCIN_EN_OVERRIDE_BIT rc=%d\n",
 			rc);
-		return rc;
+		goto out;
 	}
 
 	rc = smblib_write(chg, DCIN_CMD_PON_REG, DCIN_PON_BIT | MID_CHG_BIT);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't write %d to DCIN_CMD_PON_REG rc=%d\n",
 			DCIN_PON_BIT | MID_CHG_BIT, rc);
-		return rc;
+		goto out;
 	}
 
 	/* Wait for 10ms to allow the charge to get drained */
@@ -3003,24 +3119,35 @@ int smblib_set_prop_dc_reset(struct smb_charger *chg)
 	rc = smblib_write(chg, DCIN_CMD_PON_REG, 0);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't clear DCIN_CMD_PON_REG rc=%d\n", rc);
-		return rc;
+		goto out;
 	}
 
 	rc = smblib_masked_write(chg, DCIN_CMD_IL_REG, DCIN_EN_MASK, 0);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't clear DCIN_EN_OVERRIDE_BIT rc=%d\n",
 			rc);
-		return rc;
+		goto out;
 	}
 
 	rc = vote(chg->dc_suspend_votable, VOUT_VOTER, false, 0);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't unsuspend  DC rc=%d\n", rc);
-		return rc;
+		goto out;
 	}
 
 	smblib_dbg(chg, PR_MISC, "Wireless charger removal detection successful\n");
+	chg->dc_reset_done = true;
+out:
+	mutex_unlock(&chg->dc_reset_lock);
 	return rc;
+}
+
+/* A zero current vote from userspace requests input suspend. */
+int smblib_get_prop_usb_input_suspend(struct smb_charger *chg,
+				union power_supply_propval *val)
+{
+	val->intval = get_client_vote(chg->usb_icl_votable, USER_VOTER) == 0;
+	return 0;
 }
 
 /*******************
@@ -3738,6 +3865,23 @@ int smblib_get_prop_connector_health(struct smb_charger *chg)
 		return POWER_SUPPLY_HEALTH_WARM;
 
 	return POWER_SUPPLY_HEALTH_COOL;
+}
+
+/* Notify the battery supply once the vote succeeds. */
+int smblib_set_prop_usb_input_suspend(struct smb_charger *chg,
+				const union power_supply_propval *val)
+{
+	int rc;
+
+	rc = vote(chg->usb_icl_votable, USER_VOTER, (bool)val->intval, 0);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't vote to %s USB rc=%d\n",
+				val->intval ? "suspend" : "resume", rc);
+		return rc;
+	}
+
+	power_supply_changed(chg->batt_psy);
+	return rc;
 }
 
 static int get_rp_based_dcp_current(struct smb_charger *chg, int typec_mode)
@@ -5619,6 +5763,8 @@ irqreturn_t typec_attach_detach_irq_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+/* DC plug events also update charging policy for the wireless receiver. */
+
 irqreturn_t dc_plugin_irq_handler(int irq, void *data)
 {
 	struct smb_irq_data *irq_data = data;
@@ -5644,6 +5790,10 @@ irqreturn_t dc_plugin_irq_handler(int irq, void *data)
 	vbus_present = input_present & INPUT_PRESENT_USB;
 
 	if (dcin_present) {
+		mutex_lock(&chg->dc_reset_lock);
+		chg->dc_reset_done = false;
+		mutex_unlock(&chg->dc_reset_lock);
+
 		if (!vbus_present && chg->sec_cp_present) {
 			pval.intval = wireless_vout;
 			rc = smblib_set_prop_voltage_wls_output(chg, &pval);
@@ -5659,6 +5809,7 @@ irqreturn_t dc_plugin_irq_handler(int irq, void *data)
 					rc);
 		}
 	} else {
+		smblib_set_prop_dc_reset(chg);
 		if (chg->cp_reason == POWER_SUPPLY_CP_WIRELESS) {
 			sec_charger = chg->sec_pl_present ?
 					POWER_SUPPLY_CHARGER_SEC_PL :
@@ -6611,6 +6762,15 @@ static int smblib_create_votables(struct smb_charger *chg)
 		return rc;
 	}
 
+	chg->dc_icl_votable = create_votable("DC_ICL", VOTE_MIN,
+					smblib_dc_icl_vote_callback,
+					chg);
+	if (IS_ERR(chg->dc_icl_votable)) {
+		rc = PTR_ERR(chg->dc_icl_votable);
+		chg->dc_icl_votable = NULL;
+		return rc;
+	}
+
 	chg->awake_votable = create_votable("AWAKE", VOTE_SET_ANY,
 					smblib_awake_vote_callback,
 					chg);
@@ -6667,6 +6827,8 @@ static void smblib_destroy_votables(struct smb_charger *chg)
 {
 	if (chg->dc_suspend_votable)
 		destroy_votable(chg->dc_suspend_votable);
+	if (chg->dc_icl_votable)
+		destroy_votable(chg->dc_icl_votable);
 	if (chg->usb_icl_votable)
 		destroy_votable(chg->usb_icl_votable);
 	if (chg->awake_votable)
@@ -6704,6 +6866,7 @@ int smblib_init(struct smb_charger *chg)
 
 	mutex_init(&chg->smb_lock);
 	mutex_init(&chg->irq_status_lock);
+	mutex_init(&chg->dc_reset_lock);
 	INIT_WORK(&chg->bms_update_work, bms_update_work);
 	INIT_WORK(&chg->pl_update_work, pl_update_work);
 	INIT_WORK(&chg->jeita_update_work, jeita_update_work);
