@@ -31,31 +31,23 @@
  */
 uint32_t npu_core_reg_read(struct npu_device *npu_dev, uint32_t off)
 {
-	uint32_t ret = 0;
-
-	ret = readl(npu_dev->core_io.base + off);
-	return ret;
+	return readl(npu_dev->core_io.base + off);
 }
 
 void npu_core_reg_write(struct npu_device *npu_dev, uint32_t off, uint32_t val)
 {
-	writel_relaxed(val, npu_dev->core_io.base + off);
-	__iowmb();
+	writel(val, npu_dev->core_io.base + off);
 }
 
 uint32_t npu_bwmon_reg_read(struct npu_device *npu_dev, uint32_t off)
 {
-	uint32_t ret = 0;
-
-	ret = readl(npu_dev->bwmon_io.base + off);
-	return ret;
+	return readl(npu_dev->bwmon_io.base + off);
 }
 
 void npu_bwmon_reg_write(struct npu_device *npu_dev, uint32_t off,
 	uint32_t val)
 {
-	writel_relaxed(val, npu_dev->bwmon_io.base + off);
-	__iowmb();
+	writel(val, npu_dev->bwmon_io.base + off);
 }
 
 uint32_t npu_qfprom_reg_read(struct npu_device *npu_dev, uint32_t off)
