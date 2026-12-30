@@ -967,7 +967,7 @@ static ssize_t synaptics_rmi4_f01_reset_store(struct device *dev,
 	unsigned int reset;
 	struct synaptics_rmi4_data *rmi4_data = dev_get_drvdata(dev);
 
-	if (kstrtouint(buf, 10, &reset) != 1)
+	if (kstrtouint(buf, 10, &reset))
 		return -EINVAL;
 
 	if (reset != 1)
@@ -1047,7 +1047,7 @@ static ssize_t synaptics_rmi4_0dbutton_store(struct device *dev,
 
 	rmi = &(rmi4_data->rmi4_mod_info);
 
-	if (kstrtouint(buf, 10, &input) != 1)
+	if (kstrtouint(buf, 10, &input))
 		return -EINVAL;
 
 	input = input > 0 ? 1 : 0;
@@ -1093,7 +1093,7 @@ static ssize_t synaptics_rmi4_suspend_store(struct device *dev,
 {
 	unsigned int input;
 
-	if (kstrtouint(buf, 10, &input) != 1)
+	if (kstrtouint(buf, 10, &input))
 		return -EINVAL;
 
 	if (input == 1)
@@ -1121,7 +1121,7 @@ static ssize_t synaptics_rmi4_wake_gesture_store(struct device *dev,
 	unsigned int input;
 	struct synaptics_rmi4_data *rmi4_data = dev_get_drvdata(dev);
 
-	if (kstrtouint(buf, 10, &input) != 1)
+	if (kstrtouint(buf, 10, &input))
 		return -EINVAL;
 
 	input = input > 0 ? 1 : 0;
@@ -1138,7 +1138,7 @@ static ssize_t synaptics_rmi4_synad_pid_store(struct device *dev,
 {
 	unsigned int input;
 
-	if (kstrtouint(buf, 10, &input) != 1)
+	if (kstrtouint(buf, 10, &input))
 		return -EINVAL;
 
 	synad_pid = input;
@@ -3580,11 +3580,6 @@ flash_prog_mode:
 		}
 	}
 
-	if (rmi4_data->f11_wakeup_gesture || rmi4_data->f12_wakeup_gesture)
-		rmi4_data->enable_wakeup_gesture = WAKEUP_GESTURE;
-	else
-		rmi4_data->enable_wakeup_gesture = false;
-
 	synaptics_rmi4_set_configured(rmi4_data);
 
 	return 0;
@@ -4385,6 +4380,7 @@ static void synaptics_rmi4_reset_work(struct work_struct *work)
 	}
 
 	mutex_unlock(&rmi4_data->rmi4_exp_init_mutex);
+	return;
 err:
 
 	dev_err(rmi4_data->pdev->dev.parent,
@@ -4586,6 +4582,11 @@ static int synaptics_rmi4_probe(struct platform_device *pdev)
 	/* Initialize secure touch */
 	synaptics_rmi4_secure_touch_init(rmi4_data);
 	synaptics_rmi4_secure_touch_stop(rmi4_data, true);
+
+	if (rmi4_data->f11_wakeup_gesture || rmi4_data->f12_wakeup_gesture)
+		rmi4_data->enable_wakeup_gesture = WAKEUP_GESTURE;
+	else
+		rmi4_data->enable_wakeup_gesture = false;
 
 	rmi4_data->rmi4_probe_wq = create_singlethread_workqueue(
 						"Synaptics_rmi4_probe_wq");
@@ -5094,8 +5095,6 @@ static int synaptics_rmi4_suspend(struct device *dev)
 	struct synaptics_rmi4_exp_fhandler *exp_fhandler;
 	struct synaptics_rmi4_data *rmi4_data = dev_get_drvdata(dev);
 	unsigned char device_ctrl;
-	const struct synaptics_dsx_board_data *bdata =
-			rmi4_data->hw_if->board_data;
 
 	if (rmi4_data->stay_awake)
 		return 0;
@@ -5140,13 +5139,7 @@ static int synaptics_rmi4_suspend(struct device *dev)
 		synaptics_rmi4_free_fingers(rmi4_data);
 	}
 
-	if (bdata->reset_gpio >= 0) {
-		gpio_set_value(bdata->reset_gpio, bdata->reset_on_state);
-		msleep(bdata->reset_active_ms);
-	}
-
-	synaptics_rmi4_enable_reg(rmi4_data, false);
-
+	/* The GEM panel keeps its supplies on during sleep. */
 exit:
 	mutex_lock(&exp_data.mutex);
 	if (!list_empty(&exp_data.list)) {
@@ -5169,8 +5162,6 @@ static int synaptics_rmi4_resume(struct device *dev)
 	struct synaptics_rmi4_exp_fhandler *exp_fhandler;
 	struct synaptics_rmi4_data *rmi4_data = dev_get_drvdata(dev);
 
-	const struct synaptics_dsx_board_data *bdata =
-			rmi4_data->hw_if->board_data;
 	if (rmi4_data->stay_awake)
 		return 0;
 	synaptics_rmi4_secure_touch_stop(rmi4_data, true);
@@ -5180,16 +5171,6 @@ static int synaptics_rmi4_resume(struct device *dev)
 		synaptics_rmi4_wakeup_gesture(rmi4_data, false);
 		goto exit;
 	}
-
-	synaptics_rmi4_enable_reg(rmi4_data, true);
-
-	if (bdata->reset_gpio >= 0) {
-		gpio_set_value(bdata->reset_gpio, bdata->reset_on_state);
-		msleep(bdata->reset_active_ms);
-		gpio_set_value(bdata->reset_gpio, !bdata->reset_on_state);
-		msleep(bdata->reset_delay_ms);
-	}
-
 
 	rmi4_data->current_page = MASK_8BIT;
 

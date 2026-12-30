@@ -45,9 +45,7 @@
 
 #define FW_IHEX_NAME "synaptics/startup_fw_update.bin"
 #define FW_IMAGE_NAME "synaptics/startup_fw_update.img"
-/*
-*#define DO_STARTUP_FW_UPDATE
-*/
+#define DO_STARTUP_FW_UPDATE
 /*
 *#ifdef DO_STARTUP_FW_UPDATE
 *#ifdef CONFIG_FB
@@ -5719,7 +5717,7 @@ static int synaptics_rmi4_fwu_init(struct synaptics_rmi4_data *rmi4_data)
 #endif
 
 	if (ENABLE_SYS_REFLASH == false)
-		return 0;
+		goto success;
 
 #ifdef CONFIG_TOUCHSCREEN_SYNAPTICS_DSX_FW_UPDATE_EXTRA_SYSFS
 	retval = sysfs_create_bin_file(&rmi4_data->input_dev->dev.kobj,
@@ -5744,6 +5742,8 @@ static int synaptics_rmi4_fwu_init(struct synaptics_rmi4_data *rmi4_data)
 		}
 	}
 
+success:
+	kfree(pdt_props);
 	return 0;
 
 exit_remove_attrs:
