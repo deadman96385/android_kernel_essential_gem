@@ -502,7 +502,7 @@
 		};
 	};
 
-	reserved-memory {
+	reserved_memory: reserved-memory {
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
@@ -816,6 +816,14 @@
 			qcom,allocate-on-request;
 			label = "modem";
 		};
+	};
+
+	qfprom: qfprom@0x780000 {
+		compatible = "qcom,qfprom";
+		reg = <0x780000 0x1000>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
 	};
 
 	timer {
