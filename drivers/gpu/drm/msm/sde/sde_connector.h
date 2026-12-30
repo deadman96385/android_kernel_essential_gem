@@ -25,6 +25,8 @@
 
 #define SDE_CONNECTOR_NAME_SIZE	16
 
+enum dsi_clk_type;
+enum dsi_clk_state;
 struct sde_connector;
 struct sde_connector_state;
 
@@ -194,7 +196,8 @@ struct sde_connector_ops {
 	 * @type: Type of clks
 	 * @enable: State of clks
 	 */
-	int (*clk_ctrl)(void *handle, u32 type, u32 state);
+	int (*clk_ctrl)(void *handle, enum dsi_clk_type type,
+			enum dsi_clk_state state);
 
 	/**
 	 * set_power - update dpms setting
