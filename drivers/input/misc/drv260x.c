@@ -258,7 +258,6 @@ static void drv260x_worker(struct work_struct *work)
 	struct drv260x_data *haptics = container_of(work, struct drv260x_data, work);
 	int error;
 
-	gpiod_set_value(haptics->enable_gpio, 1);
 	/* Data sheet says to wait 250us before trying to communicate */
 	udelay(250);
 
@@ -274,6 +273,7 @@ static void drv260x_worker(struct work_struct *work)
 			dev_err(&haptics->client->dev,
 				"Failed to set magnitude: %d\n", error);
 	}
+	gpiod_set_value(haptics->enable_gpio, haptics->magnitude != 0);
 }
 
 static int drv260x_haptics_play(struct input_dev *input, void *data,
@@ -283,10 +283,11 @@ static int drv260x_haptics_play(struct input_dev *input, void *data,
 
 	haptics->mode = DRV260X_LRA_NO_CAL_MODE;
 
+	/* Map the full 16-bit force feedback range onto the 8-bit RTP register. */
 	if (effect->u.rumble.strong_magnitude > 0)
-		haptics->magnitude = effect->u.rumble.strong_magnitude;
+		haptics->magnitude = effect->u.rumble.strong_magnitude / 257;
 	else if (effect->u.rumble.weak_magnitude > 0)
-		haptics->magnitude = effect->u.rumble.weak_magnitude;
+		haptics->magnitude = effect->u.rumble.weak_magnitude / 257;
 	else
 		haptics->magnitude = 0;
 
@@ -353,6 +354,14 @@ static int drv260x_init(struct drv260x_data *haptics)
 {
 	int error;
 	unsigned int cal_buf;
+
+	error = regmap_update_bits(haptics->regmap, DRV260X_MODE,
+				   DRV260X_STANDBY_MASK, 0);
+	if (error) {
+		dev_err(&haptics->client->dev,
+			"Failed to get out of standby: %d\n", error);
+		return error;
+	}
 
 	error = regmap_write(haptics->regmap,
 			     DRV260X_RATED_VOLT, haptics->rated_voltage);
@@ -572,6 +581,7 @@ static int drv260x_probe(struct i2c_client *client,
 		return error;
 	}
 
+	gpiod_set_value(haptics->enable_gpio, 0);
 	error = input_register_device(haptics->input_dev);
 	if (error) {
 		dev_err(dev, "couldn't register input device: %d\n", error);
@@ -635,8 +645,6 @@ static int __maybe_unused drv260x_resume(struct device *dev)
 			regulator_disable(haptics->regulator);
 			goto out;
 		}
-
-		gpiod_set_value(haptics->enable_gpio, 1);
 	}
 
 out:
