@@ -29,6 +29,31 @@
 
 static struct cam_isp_dev g_isp_dev;
 
+static void cam_isp_stop_on_fault(struct cam_node *node)
+{
+	struct cam_hw_stop_args stop;
+	struct cam_isp_stop_args isp_stop;
+	struct cam_isp_context *isp;
+	int i;
+
+	/*
+	 * The node owns initialized contexts before the page fault callback
+	 * is registered. Stop streaming before dumping any of the buffers.
+	 * The hardware manager checks each mapping and its active state.
+	 */
+	isp_stop.stop_only = false;
+	isp_stop.hw_stop_cmd = CAM_ISP_HW_STOP_IMMEDIATELY;
+
+	for (i = 0; i < node->ctx_size; i++) {
+		isp = node->ctx_list[i].ctx_priv;
+
+		stop.ctxt_to_hw_map = isp->hw_ctx;
+		stop.args = &isp_stop;
+		node->hw_mgr_intf.hw_stop(node->hw_mgr_intf.hw_mgr_priv,
+			&stop);
+	}
+}
+
 static void cam_isp_dev_iommu_fault_handler(
 	struct iommu_domain *domain, struct device *dev, unsigned long iova,
 	int flags, void *token, uint32_t buf_info)
@@ -42,6 +67,7 @@ static void cam_isp_dev_iommu_fault_handler(
 	}
 
 	node = (struct cam_node *)token;
+	cam_isp_stop_on_fault(node);
 
 	for (i = 0; i < node->ctx_size; i++)
 		cam_context_dump_pf_info(&(node->ctx_list[i]), iova,
