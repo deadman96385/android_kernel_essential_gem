@@ -401,6 +401,20 @@ alternative_insn eret, nop, ARM64_UNMAP_KERNEL_AT_EL0
 
 	/* switch to the irq stack */
 	mov	sp, x26
+
+	/*
+	 * Link the new IRQ stack to the interrupted task. x19 points to
+	 * the saved registers on the task stack. Preserve the previous
+	 * frame pointer alongside it for stack walkers.
+	 */
+	stp	x29, x19, [sp, #-16]!
+	mov	x29, sp
+
+#ifdef CONFIG_SHADOW_CALL_STACK
+	/* also switch to the irq shadow stack */
+	ldr_this_cpu x18, irq_shadow_call_stack_ptr, x26
+#endif
+
 9998:
 	.endm
 
