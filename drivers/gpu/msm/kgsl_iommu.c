@@ -880,6 +880,17 @@ static int kgsl_iommu_fault_handler(struct iommu_domain *domain,
 			"GPU PAGE FAULT: addr = %lX pid= %d name=%s\n", addr,
 			ptname,
 			private != NULL ? private->comm : "unknown");
+
+		if (private) {
+			u64 expected = kgsl_mmu_pagetable_get_ttbr0(
+						private->pagetable);
+
+			if (ptbase != expected)
+				KGSL_MEM_CRIT(ctx->kgsldev,
+					"Pagetable address mismatch: HW address is 0x%llx but SW expected 0x%llx\n",
+					ptbase, expected);
+		}
+
 		KGSL_MEM_CRIT(ctx->kgsldev,
 			"context=%s TTBR0=0x%llx CIDR=0x%x (%s %s fault)\n",
 			ctx->name, ptbase, contextidr,
@@ -891,8 +902,7 @@ static int kgsl_iommu_fault_handler(struct iommu_domain *domain,
 			fsynr1 = KGSL_IOMMU_GET_CTX_REG(ctx, FSYNR1);
 			KGSL_MEM_CRIT(ctx->kgsldev,
 				"FAULTING BLOCK: %s\n",
-				gpudev->iommu_fault_block(adreno_dev,
-								fsynr1));
+				gpudev->iommu_fault_block(device, fsynr1));
 		}
 
 		/* Don't print the debug if this is a permissions fault */
