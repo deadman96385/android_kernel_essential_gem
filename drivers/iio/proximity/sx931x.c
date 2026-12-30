@@ -18,7 +18,8 @@
 #include <linux/module.h>
 #include <linux/i2c.h>
 #include <linux/irq.h>
-#include <linux/acpi.h>
+#include <linux/of.h>
+#include <linux/regulator/consumer.h>
 #include <linux/gpio/consumer.h>
 #include <linux/regmap.h>
 #include <linux/pm.h>
@@ -33,7 +34,7 @@
 #include <linux/iio/trigger_consumer.h>
 
 #define SX9310_DRIVER_NAME		"sx9310"
-#define SX9310_ACPI_NAME		"STH9310"
+#define SX9310_PROPERTY_PREFIX		"STH9310"
 #define SX9310_IRQ_NAME			"sx9310_event"
 
 #define SX9310_GPIO_INT			"interrupt"
@@ -116,12 +117,13 @@
 
 /* 4 channels, as defined in STAT0: COMB, CS2, CS1 and CS0. */
 #define SX9310_NUM_CHANNELS		4
-#define SX9310_CHAN_MASK		GENMASK(2, 0)
+#define SX9310_CHAN_MASK		GENMASK(1, 0)
 
 struct sx9310_data {
 	struct mutex mutex;
 	struct i2c_client *client;
 	struct iio_trigger *trig;
+	struct regulator *vdd;
 	struct regmap *regmap;
 	/*
 	 * Last reading of the proximity status for each channel.
@@ -178,7 +180,12 @@ static const struct iio_chan_spec sx9310_channels[] = {
 	SX9310_CHANNEL(6, "DIFF_CS2", SX9310_REG_DIFF_MSB),
 	SX9310_CHANNEL(7, "DIFF_COMB", SX9310_REG_DIFF_MSB),
 
-	IIO_CHAN_SOFT_TIMESTAMP(8),
+	SX9310_CHANNEL(8, "AVG_CS0", SX9310_REG_AVG_MSB),
+	SX9310_CHANNEL(9, "AVG_CS1", SX9310_REG_AVG_MSB),
+	SX9310_CHANNEL(10, "AVG_CS2", SX9310_REG_AVG_MSB),
+	SX9310_CHANNEL(11, "AVG_COMB", SX9310_REG_AVG_MSB),
+
+	IIO_CHAN_SOFT_TIMESTAMP(12),
 };
 
 /*
@@ -217,6 +224,7 @@ static IIO_CONST_ATTR_SAMP_FREQ_AVAIL(
 
 
 static const struct regmap_range sx9310_writable_reg_ranges[] = {
+	regmap_reg_range(SX9310_REG_IRQ_SRC, SX9310_REG_IRQ_SRC),
 	regmap_reg_range(SX9310_REG_IRQ_MSK, SX9310_REG_IRQ_FUNC),
 	regmap_reg_range(SX9310_REG_PROX_CTRL0, SX9310_REG_PROX_CTRL19),
 	regmap_reg_range(SX9310_REG_SAR_CTRL0, SX9310_REG_SAR_CTRL2),
@@ -332,13 +340,13 @@ static int sx9310_dec_close_far_users(struct sx9310_data *data)
 }
 
 static int sx9310_read_prox_data(struct sx9310_data *data,
-				 const struct iio_chan_spec *chan,
-				 int *val)
+				 const struct iio_chan_spec *chan, int *val)
 {
 	int ret;
 	__be16 regval;
 
-	ret = regmap_write(data->regmap, SX9310_REG_SENSOR_SEL, chan->channel);
+	ret = regmap_write(data->regmap, SX9310_REG_SENSOR_SEL,
+			   chan->channel & SX9310_CHAN_MASK);
 	if (ret < 0)
 		return ret;
 
@@ -348,6 +356,8 @@ static int sx9310_read_prox_data(struct sx9310_data *data,
 
 	*val = sign_extend32(be16_to_cpu(regval),
 			(chan->address == SX9310_REG_DIFF_MSB ? 11 : 15));
+	dev_dbg(&data->client->dev, "%s: reg 0x%x: 0x%04x => %d\n",
+		__func__, chan->address, be16_to_cpu(regval), *val);
 
 	return 0;
 }
@@ -563,7 +573,7 @@ static void sx9310_push_events(struct iio_dev *indio_dev)
 		dir = new_prox ? IIO_EV_DIR_FALLING : IIO_EV_DIR_RISING;
 		ev = IIO_UNMOD_EVENT_CODE(IIO_PROXIMITY, chan,
 					  IIO_EV_TYPE_THRESH, dir);
-		iio_push_event(indio_dev, ev, iio_get_time_ns());
+		iio_push_event(indio_dev, ev, iio_get_time_ns(indio_dev));
 		data->prox_stat[chan] = new_prox;
 	}
 }
@@ -673,13 +683,9 @@ static ssize_t sx9310_uid_show(struct device *dev,
 			       struct device_attribute *attr,
 			       char *buf)
 {
-	struct acpi_device *adev = ACPI_COMPANION(dev);
 	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
 
-	if (adev == NULL)
-		return sprintf(buf, "%d\n", indio_dev->id);
-	else
-		return sprintf(buf, "%s\n", acpi_device_uid(adev));
+	return scnprintf(buf, PAGE_SIZE, "%d\n", indio_dev->id);
 }
 
 static IIO_DEVICE_ATTR(uid, 0444, sx9310_uid_show, NULL, 0);
@@ -751,7 +757,7 @@ static irqreturn_t sx9310_trigger_handler(int irq, void *private)
 	}
 
 	iio_push_to_buffers_with_timestamp(indio_dev, data->buffer,
-					   iio_get_time_ns());
+					   iio_get_time_ns(indio_dev));
 
 out:
 	mutex_unlock(&data->mutex);
@@ -768,9 +774,10 @@ static int sx9310_buffer_preenable(struct iio_dev *indio_dev)
 
 	mutex_lock(&data->mutex);
 
-	for (i = 0; i < SX9310_NUM_CHANNELS; i++)
+	for (i = 0; i < indio_dev->num_channels; i++)
 		if (test_bit(i, indio_dev->active_scan_mask)) {
-			ret = sx9310_inc_chan_users(data, i);
+			ret = sx9310_inc_chan_users(data,
+					i & SX9310_CHAN_MASK);
 			if (ret)
 				break;
 		}
@@ -778,7 +785,8 @@ static int sx9310_buffer_preenable(struct iio_dev *indio_dev)
 	if (ret)
 		for (i = i - 1; i >= 0; i--)
 			if (test_bit(i, indio_dev->active_scan_mask))
-				sx9310_dec_chan_users(data, i);
+				sx9310_dec_chan_users(data,
+					i & SX9310_CHAN_MASK);
 
 	mutex_unlock(&data->mutex);
 
@@ -794,9 +802,10 @@ static int sx9310_buffer_predisable(struct iio_dev *indio_dev)
 
 	mutex_lock(&data->mutex);
 
-	for (i = 0; i < SX9310_NUM_CHANNELS; i++)
+	for (i = 0; i < indio_dev->num_channels; i++)
 		if (test_bit(i, indio_dev->active_scan_mask)) {
-			ret = sx9310_dec_chan_users(data, i);
+			ret = sx9310_dec_chan_users(data,
+					i & SX9310_CHAN_MASK);
 			if (ret)
 				break;
 		}
@@ -804,7 +813,8 @@ static int sx9310_buffer_predisable(struct iio_dev *indio_dev)
 	if (ret)
 		for (i = i - 1; i >= 0; i--)
 			if (test_bit(i, indio_dev->active_scan_mask))
-				sx9310_inc_chan_users(data, i);
+				sx9310_inc_chan_users(data,
+					i & SX9310_CHAN_MASK);
 
 	mutex_unlock(&data->mutex);
 
@@ -825,7 +835,7 @@ struct sx9310_reg_config {
 
 #define SX9310_REG_CONFIG(_name, _reg, _def) \
 { \
-	.register_name = SX9310_ACPI_NAME ",reg_" _name, \
+	.register_name = SX9310_PROPERTY_PREFIX ",reg_" _name, \
 	.reg = SX9310_REG_##_reg, \
 	.def = _def \
 }
@@ -871,56 +881,22 @@ static const struct sx9310_reg_config sx9310_default_regs[] = {
 	SX9310_REG_CONFIG("sar_ctrl2",   SAR_CTRL2,   0x3C),
 };
 
-static int sx9310_read_register_property(struct acpi_device *adev,
-					const struct sx9310_reg_config *cfg,
-					u8 *value)
-{
-	/* FIXME: only ACPI supported. */
-	const union acpi_object *acpi_value = NULL;
-	int ret;
-
-	if ((adev == NULL) || (cfg->register_name == NULL)) {
-		*value = cfg->def;
-		return 0;
-	}
-
-	ret = acpi_dev_get_property(adev, cfg->register_name,
-				    ACPI_TYPE_INTEGER, &acpi_value);
-	switch (ret) {
-	case -EPROTO:
-		dev_err(&adev->dev, "ACPI property %s typed incorrectly\n",
-			cfg->register_name);
-		break;
-	case -EINVAL:
-		dev_dbg(&adev->dev, "property %s missing from ACPI\n",
-			cfg->register_name);
-		break;
-	}
-
-	*value = acpi_value ? (u8)acpi_value->integer.value : cfg->def;
-	return 0;
-}
-
 static int sx9310_load_config(struct device *dev, struct regmap *regmap)
 {
 	u8 val;
 	int i, ret;
 	const struct sx9310_reg_config *cfg;
-	struct acpi_device *adev = ACPI_COMPANION(dev);
-
-	if (adev == NULL)
-		dev_warn(dev, "ACPI configuration missing\n");
 
 	for (i = 0; i < ARRAY_SIZE(sx9310_default_regs); ++i) {
 		cfg = &sx9310_default_regs[i];
-		ret = sx9310_read_register_property(adev, cfg, &val);
+		ret = of_property_read_u8(dev->of_node,
+					(const char *)&cfg->reg, &val);
 		if (ret < 0)
-			return ret;
+			val = cfg->def;
 		ret = regmap_write(regmap, cfg->reg, val);
 		if (ret < 0)
 			return ret;
 	}
-
 	return 0;
 }
 
@@ -967,6 +943,13 @@ static int sx9310_init_device(struct iio_dev *indio_dev)
 	int ret;
 	unsigned int val;
 
+	ret = regmap_read(data->regmap, SX9310_REG_WHOAMI, &val);
+	if (ret < 0 || val != SX9310_WHOAMI_VALUE) {
+		dev_err(&data->client->dev, "Unable to identify the chip: %d - 0x%02x",
+			ret, val);
+		return -ENODEV;
+	}
+
 	ret = regmap_write(data->regmap, SX9310_REG_IRQ_MSK, 0);
 	if (ret < 0)
 		return ret;
@@ -999,7 +982,6 @@ static int sx9310_probe(struct i2c_client *client,
 	int ret;
 	struct iio_dev *indio_dev;
 	struct sx9310_data *data;
-	unsigned int whoami;
 
 	indio_dev = devm_iio_device_alloc(&client->dev, sizeof(*data));
 	if (indio_dev == NULL)
@@ -1015,18 +997,6 @@ static int sx9310_probe(struct i2c_client *client,
 	if (IS_ERR(data->regmap))
 		return PTR_ERR(data->regmap);
 
-	ret = regmap_read(data->regmap, SX9310_REG_WHOAMI, &whoami);
-	if (ret < 0) {
-		dev_err(&client->dev,
-				"error in reading WHOAMI register: %d", ret);
-		return -ENODEV;
-	}
-	if (whoami != SX9310_WHOAMI_VALUE) {
-		dev_err(&client->dev, "unexpected WHOAMI response: %u", whoami);
-		return -ENODEV;
-	}
-
-	ACPI_COMPANION_SET(&indio_dev->dev, ACPI_COMPANION(&client->dev));
 	indio_dev->dev.parent = &client->dev;
 	indio_dev->name = SX9310_DRIVER_NAME;
 	indio_dev->channels = sx9310_channels;
@@ -1034,6 +1004,18 @@ static int sx9310_probe(struct i2c_client *client,
 	indio_dev->info = &sx9310_info;
 	indio_dev->modes = INDIO_DIRECT_MODE;
 	i2c_set_clientdata(client, indio_dev);
+
+	data->vdd = devm_regulator_get(&client->dev, "vdd");
+	if (IS_ERR(data->vdd)) {
+		ret = PTR_ERR(data->vdd);
+		dev_err(&client->dev, "Unable to get the Core regulator (%d)\n", ret);
+		return ret;
+	}
+	ret = regulator_enable(data->vdd);
+	if (ret) {
+		dev_err(&data->client->dev, "Failed to enable vdd: %d\n", ret);
+		return ret;
+	}
 
 	ret = sx9310_init_device(indio_dev);
 	if (ret < 0)
@@ -1051,8 +1033,9 @@ static int sx9310_probe(struct i2c_client *client,
 
 		data->trig = devm_iio_trigger_alloc(&client->dev,
 				"%s-dev%d", indio_dev->name, indio_dev->id);
-		if (!data->trig)
+		if (!data->trig) {
 			return -ENOMEM;
+		}
 
 		data->trig->dev.parent = &client->dev;
 		data->trig->ops = &sx9310_trigger_ops;
@@ -1090,6 +1073,7 @@ static int sx9310_remove(struct i2c_client *client)
 	if (client->irq > 0)
 		iio_trigger_unregister(data->trig);
 	kfree(data->buffer);
+	regulator_disable(data->vdd);
 	return 0;
 }
 
@@ -1099,10 +1083,11 @@ static int __maybe_unused sx9310_suspend(struct device *dev)
 	struct sx9310_data *data = iio_priv(indio_dev);
 	int ret;
 
-	disable_irq_nosync(data->client->irq);
-
 	mutex_lock(&data->mutex);
-	ret = regmap_write(data->regmap, SX9310_REG_PAUSE, 0);
+	regmap_write(data->regmap, SX9310_REG_PAUSE, 0);
+	ret = regulator_disable(data->vdd);
+	if (ret)
+		dev_err(&data->client->dev, "Failed to disable vdd: %d\n", ret);
 	mutex_unlock(&data->mutex);
 
 	return ret;
@@ -1115,10 +1100,12 @@ static int __maybe_unused sx9310_resume(struct device *dev)
 	int ret;
 
 	mutex_lock(&data->mutex);
-	ret = regmap_write(data->regmap, SX9310_REG_PAUSE, 1);
+	ret = regulator_enable(data->vdd);
+	if (ret)
+		dev_err(&data->client->dev, "Failed to enable vdd: %d\n", ret);
+	else
+		ret = regmap_write(data->regmap, SX9310_REG_PAUSE, 1);
 	mutex_unlock(&data->mutex);
-
-	enable_irq(data->client->irq);
 
 	return ret;
 }
@@ -1126,12 +1113,6 @@ static int __maybe_unused sx9310_resume(struct device *dev)
 static const struct dev_pm_ops sx9310_pm_ops = {
 	SET_SYSTEM_SLEEP_PM_OPS(sx9310_suspend, sx9310_resume)
 };
-
-static const struct acpi_device_id sx9310_acpi_match[] = {
-	{SX9310_ACPI_NAME, 0},
-	{ },
-};
-MODULE_DEVICE_TABLE(acpi, sx9310_acpi_match);
 
 static const struct of_device_id sx9310_of_match[] = {
 	{ .compatible = "semtech," SX9310_DRIVER_NAME, },
@@ -1148,7 +1129,6 @@ MODULE_DEVICE_TABLE(i2c, sx9310_id);
 static struct i2c_driver sx9310_driver = {
 	.driver = {
 		.name	= SX9310_DRIVER_NAME,
-		.acpi_match_table = ACPI_PTR(sx9310_acpi_match),
 		.of_match_table = of_match_ptr(sx9310_of_match),
 		.pm = &sx9310_pm_ops,
 	},
