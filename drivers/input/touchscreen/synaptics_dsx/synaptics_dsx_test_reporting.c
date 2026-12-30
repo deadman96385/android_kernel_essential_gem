@@ -216,42 +216,42 @@
 
 #define concat(a, b) a##b
 
-#define attrify(propname) (&dev_attr_##propname.attr)
+#define attrify(propname) (&kobj_attr_##propname.attr)
 
 #define show_prototype(propname)\
 static ssize_t concat(test_sysfs, _##propname##_show)(\
-		struct device *dev,\
-		struct device_attribute *attr,\
+		struct kobject *kobj,\
+		struct kobj_attribute *attr,\
 		char *buf);\
 \
-static struct device_attribute dev_attr_##propname =\
+static struct kobj_attribute kobj_attr_##propname =\
 		__ATTR(propname, 0444,\
 		concat(test_sysfs, _##propname##_show),\
-		synaptics_rmi4_store_error);
+		NULL);
 
 #define store_prototype(propname)\
 static ssize_t concat(test_sysfs, _##propname##_store)(\
-		struct device *dev,\
-		struct device_attribute *attr,\
+		struct kobject *kobj,\
+		struct kobj_attribute *attr,\
 		const char *buf, size_t count);\
 \
-static struct device_attribute dev_attr_##propname =\
+static struct kobj_attribute kobj_attr_##propname =\
 		__ATTR(propname, 0220,\
-		synaptics_rmi4_show_error,\
+		NULL,\
 		concat(test_sysfs, _##propname##_store));
 
 #define show_store_prototype(propname)\
 static ssize_t concat(test_sysfs, _##propname##_show)(\
-		struct device *dev,\
-		struct device_attribute *attr,\
+		struct kobject *kobj,\
+		struct kobj_attribute *attr,\
 		char *buf);\
 \
 static ssize_t concat(test_sysfs, _##propname##_store)(\
-		struct device *dev,\
-		struct device_attribute *attr,\
+		struct kobject *kobj,\
+		struct kobj_attribute *attr,\
 		const char *buf, size_t count);\
 \
-static struct device_attribute dev_attr_##propname =\
+static struct kobj_attribute kobj_attr_##propname =\
 		__ATTR(propname, 0664,\
 		concat(test_sysfs, _##propname##_show),\
 		concat(test_sysfs, _##propname##_store));
@@ -1310,90 +1310,10 @@ struct synaptics_rmi4_f55_handle {
 	struct f55_query_33 query_33;
 };
 
-struct f21_query_2 {
-	union {
-		struct {
-			unsigned char size_of_query3;
-			struct {
-				unsigned char query0_is_present:1;
-				unsigned char query1_is_present:1;
-				unsigned char query2_is_present:1;
-				unsigned char query3_is_present:1;
-				unsigned char query4_is_present:1;
-				unsigned char query5_is_present:1;
-				unsigned char query6_is_present:1;
-				unsigned char query7_is_present:1;
-			} __packed;
-			struct {
-				unsigned char query8_is_present:1;
-				unsigned char query9_is_present:1;
-				unsigned char query10_is_present:1;
-				unsigned char query11_is_present:1;
-				unsigned char query12_is_present:1;
-				unsigned char query13_is_present:1;
-				unsigned char query14_is_present:1;
-				unsigned char query15_is_present:1;
-			} __packed;
-		};
-		unsigned char data[3];
-	};
-};
-
-struct f21_query_5 {
-	union {
-		struct {
-			unsigned char size_of_query6;
-			struct {
-				unsigned char ctrl0_is_present:1;
-				unsigned char ctrl1_is_present:1;
-				unsigned char ctrl2_is_present:1;
-				unsigned char ctrl3_is_present:1;
-				unsigned char ctrl4_is_present:1;
-				unsigned char ctrl5_is_present:1;
-				unsigned char ctrl6_is_present:1;
-				unsigned char ctrl7_is_present:1;
-			} __packed;
-			struct {
-				unsigned char ctrl8_is_present:1;
-				unsigned char ctrl9_is_present:1;
-				unsigned char ctrl10_is_present:1;
-				unsigned char ctrl11_is_present:1;
-				unsigned char ctrl12_is_present:1;
-				unsigned char ctrl13_is_present:1;
-				unsigned char ctrl14_is_present:1;
-				unsigned char ctrl15_is_present:1;
-			} __packed;
-			struct {
-				unsigned char ctrl16_is_present:1;
-				unsigned char ctrl17_is_present:1;
-				unsigned char ctrl18_is_present:1;
-				unsigned char ctrl19_is_present:1;
-				unsigned char ctrl20_is_present:1;
-				unsigned char ctrl21_is_present:1;
-				unsigned char ctrl22_is_present:1;
-				unsigned char ctrl23_is_present:1;
-			} __packed;
-		};
-		unsigned char data[4];
-	};
-};
-
-struct f21_query_11 {
-	union {
-		struct {
-			unsigned char has_high_resolution_force:1;
-			unsigned char has_force_sensing_txrx_mapping:1;
-			unsigned char f21_query11_00_b2__7:6;
-			unsigned char f21_query11_00_reserved;
-			unsigned char max_number_of_force_sensors;
-			unsigned char max_number_of_force_txs;
-			unsigned char max_number_of_force_rxs;
-			unsigned char f21_query11_01_reserved;
-		} __packed;
-		unsigned char data[6];
-	};
-};
-
+/*
+ * F21 supplies the optional force sensor map. The query layouts live
+ * next to test_f21_init(), the only routine that decodes them.
+ */
 struct synaptics_rmi4_f21_handle {
 	bool has_force;
 	unsigned char tx_assigned;
@@ -1589,8 +1509,10 @@ static void test_set_report_size(void)
 	case F54_ABS_DELTA_CAP:
 	case F54_ABS_HYBRID_DELTA_CAP:
 	case F54_ABS_HYBRID_RAW_CAP:
-		tx += f21->tx_assigned;
-		rx += f21->rx_assigned;
+		if (f21) {
+			tx += f21->tx_assigned;
+			rx += f21->rx_assigned;
+		}
 		f54->report_size = 4 * (tx + rx);
 		break;
 	default:
@@ -2028,20 +1950,20 @@ static enum hrtimer_restart test_get_report_timeout(struct hrtimer *timer)
 	return HRTIMER_NORESTART;
 }
 
-static ssize_t test_sysfs_num_of_mapped_tx_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_num_of_mapped_tx_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, PAGE_SIZE, "%u\n", f54->tx_assigned);
 }
 
-static ssize_t test_sysfs_num_of_mapped_rx_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_num_of_mapped_rx_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, PAGE_SIZE, "%u\n", f54->rx_assigned);
 }
 
-static ssize_t test_sysfs_tx_mapping_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_tx_mapping_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int cnt;
 	int count = 0;
@@ -2070,8 +1992,8 @@ static ssize_t test_sysfs_tx_mapping_show(struct device *dev,
 	return count;
 }
 
-static ssize_t test_sysfs_rx_mapping_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_rx_mapping_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int cnt;
 	int count = 0;
@@ -2100,20 +2022,20 @@ static ssize_t test_sysfs_rx_mapping_show(struct device *dev,
 	return count;
 }
 
-static ssize_t test_sysfs_num_of_mapped_force_tx_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_num_of_mapped_force_tx_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%u\n", f21->tx_assigned);
+	return snprintf(buf, PAGE_SIZE, "%u\n", f21 ? f21->tx_assigned : 0);
 }
 
-static ssize_t test_sysfs_num_of_mapped_force_rx_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_num_of_mapped_force_rx_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%u\n", f21->rx_assigned);
+	return snprintf(buf, PAGE_SIZE, "%u\n", f21 ? f21->rx_assigned : 0);
 }
 
-static ssize_t test_sysfs_force_tx_mapping_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_force_tx_mapping_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int cnt;
 	int count = 0;
@@ -2160,8 +2082,8 @@ static ssize_t test_sysfs_force_tx_mapping_show(struct device *dev,
 	return count;
 }
 
-static ssize_t test_sysfs_force_rx_mapping_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_force_rx_mapping_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int cnt;
 	int count = 0;
@@ -2208,14 +2130,14 @@ static ssize_t test_sysfs_force_rx_mapping_show(struct device *dev,
 	return count;
 }
 
-static ssize_t test_sysfs_report_size_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_report_size_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, PAGE_SIZE, "%u\n", f54->report_size);
 }
 
-static ssize_t test_sysfs_status_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_status_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 
@@ -2228,8 +2150,8 @@ static ssize_t test_sysfs_status_show(struct device *dev,
 	return retval;
 }
 
-static ssize_t test_sysfs_do_preparation_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_do_preparation_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned long setting;
@@ -2264,8 +2186,8 @@ exit:
 	return retval;
 }
 
-static ssize_t test_sysfs_force_cal_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_force_cal_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned long setting;
@@ -2300,8 +2222,8 @@ exit:
 	return retval;
 }
 
-static ssize_t test_sysfs_get_report_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_get_report_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned char command;
@@ -2360,8 +2282,8 @@ exit:
 	return retval;
 }
 
-static ssize_t test_sysfs_resume_touch_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_resume_touch_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned char device_ctrl;
@@ -2448,8 +2370,8 @@ static ssize_t test_sysfs_resume_touch_store(struct device *dev,
 	return count;
 }
 
-static ssize_t test_sysfs_do_afe_calibration_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_do_afe_calibration_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned long setting;
@@ -2477,14 +2399,14 @@ static ssize_t test_sysfs_do_afe_calibration_store(struct device *dev,
 		return count;
 }
 
-static ssize_t test_sysfs_report_type_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_report_type_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, PAGE_SIZE, "%u\n", f54->report_type);
 }
 
-static ssize_t test_sysfs_report_type_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_report_type_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned char data;
@@ -2530,8 +2452,8 @@ exit:
 	return retval;
 }
 
-static ssize_t test_sysfs_fifoindex_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_fifoindex_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	int retval;
 	unsigned char data[2];
@@ -2553,8 +2475,8 @@ static ssize_t test_sysfs_fifoindex_show(struct device *dev,
 	return snprintf(buf, PAGE_SIZE, "%u\n", f54->fifoindex);
 }
 
-static ssize_t test_sysfs_fifoindex_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_fifoindex_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned char data[2];
@@ -2583,14 +2505,14 @@ static ssize_t test_sysfs_fifoindex_store(struct device *dev,
 	return count;
 }
 
-static ssize_t test_sysfs_no_auto_cal_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_no_auto_cal_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	return snprintf(buf, PAGE_SIZE, "%u\n", f54->no_auto_cal);
 }
 
-static ssize_t test_sysfs_no_auto_cal_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_no_auto_cal_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned char data;
@@ -2636,8 +2558,8 @@ static ssize_t test_sysfs_no_auto_cal_store(struct device *dev,
 	return count;
 }
 
-static ssize_t test_sysfs_read_report_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
+static ssize_t test_sysfs_read_report_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	unsigned int ii;
 	unsigned int jj;
@@ -2783,8 +2705,10 @@ static ssize_t test_sysfs_read_report_show(struct device *dev,
 		break;
 	case F54_ABS_DELTA_CAP:
 	case F54_ABS_HYBRID_DELTA_CAP:
-		tx_num += f21->tx_assigned;
-		rx_num += f21->rx_assigned;
+		if (f21) {
+			tx_num += f21->tx_assigned;
+			rx_num += f21->rx_assigned;
+		}
 		report_data_32 = (int *)f54->report_data;
 		cnt = snprintf(buf, PAGE_SIZE - count, "rx ");
 		buf += cnt;
@@ -2853,8 +2777,8 @@ static ssize_t test_sysfs_read_report_show(struct device *dev,
 	return count;
 }
 
-static ssize_t test_sysfs_read_report_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t test_sysfs_read_report_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int retval;
 	unsigned char timeout = GET_REPORT_TIMEOUT_S * 10;
@@ -2862,15 +2786,15 @@ static ssize_t test_sysfs_read_report_store(struct device *dev,
 	const char cmd[] = {'1', 0};
 	struct synaptics_rmi4_data *rmi4_data = f54->rmi4_data;
 
-	retval = test_sysfs_report_type_store(dev, attr, buf, count);
+	retval = test_sysfs_report_type_store(kobj, attr, buf, count);
 	if (retval < 0)
 		goto exit;
 
-	retval = test_sysfs_do_preparation_store(dev, attr, cmd, 1);
+	retval = test_sysfs_do_preparation_store(kobj, attr, cmd, 1);
 	if (retval < 0)
 		goto exit;
 
-	retval = test_sysfs_get_report_store(dev, attr, cmd, 1);
+	retval = test_sysfs_get_report_store(kobj, attr, cmd, 1);
 	if (retval < 0)
 		goto exit;
 
@@ -2890,7 +2814,7 @@ static ssize_t test_sysfs_read_report_store(struct device *dev,
 		goto exit;
 	}
 
-	retval = test_sysfs_resume_touch_store(dev, attr, cmd, 1);
+	retval = test_sysfs_resume_touch_store(kobj, attr, cmd, 1);
 	if (retval < 0)
 		goto exit;
 
@@ -4844,6 +4768,70 @@ static void test_f55_set_regs(struct synaptics_rmi4_data *rmi4_data,
 
 	return;
 }
+
+struct f21_query_2 {
+	union {
+		struct {
+			unsigned char size_of_query3;
+			struct {
+				unsigned char query0_is_present:1, query1_is_present:1;
+				unsigned char query2_is_present:1, query3_is_present:1;
+				unsigned char query4_is_present:1, query5_is_present:1;
+				unsigned char query6_is_present:1, query7_is_present:1;
+			} __packed;
+			struct {
+				unsigned char query8_is_present:1, query9_is_present:1;
+				unsigned char query10_is_present:1, query11_is_present:1;
+				unsigned char query12_is_present:1, query13_is_present:1;
+				unsigned char query14_is_present:1, query15_is_present:1;
+			} __packed;
+		};
+		unsigned char data[3];
+	};
+};
+
+struct f21_query_5 {
+	union {
+		struct {
+			unsigned char size_of_query6;
+			struct {
+				unsigned char ctrl0_is_present:1, ctrl1_is_present:1;
+				unsigned char ctrl2_is_present:1, ctrl3_is_present:1;
+				unsigned char ctrl4_is_present:1, ctrl5_is_present:1;
+				unsigned char ctrl6_is_present:1, ctrl7_is_present:1;
+			} __packed;
+			struct {
+				unsigned char ctrl8_is_present:1, ctrl9_is_present:1;
+				unsigned char ctrl10_is_present:1, ctrl11_is_present:1;
+				unsigned char ctrl12_is_present:1, ctrl13_is_present:1;
+				unsigned char ctrl14_is_present:1, ctrl15_is_present:1;
+			} __packed;
+			struct {
+				unsigned char ctrl16_is_present:1, ctrl17_is_present:1;
+				unsigned char ctrl18_is_present:1, ctrl19_is_present:1;
+				unsigned char ctrl20_is_present:1, ctrl21_is_present:1;
+				unsigned char ctrl22_is_present:1, ctrl23_is_present:1;
+			} __packed;
+		};
+		unsigned char data[4];
+	};
+};
+
+struct f21_query_11 {
+	union {
+		struct {
+			unsigned char has_high_resolution_force:1;
+			unsigned char has_force_sensing_txrx_mapping:1;
+			unsigned char f21_query11_00_b2__7:6;
+			unsigned char f21_query11_00_reserved;
+			unsigned char max_number_of_force_sensors;
+			unsigned char max_number_of_force_txs;
+			unsigned char max_number_of_force_rxs;
+			unsigned char f21_query11_01_reserved;
+		} __packed;
+		unsigned char data[6];
+	};
+};
 
 static void test_f21_init(struct synaptics_rmi4_data *rmi4_data)
 {
