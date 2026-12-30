@@ -686,6 +686,12 @@ const struct arm64_cpu_capabilities arm64_errata[] = {
 		.matches = check_branch_predictor,
 	},
 	{
+		.capability = ARM64_HARDEN_BRANCH_PREDICTOR,
+		.type = ARM64_CPUCAP_LOCAL_CPU_ERRATUM,
+		.matches = check_branch_predictor,
+		.midr_range = MIDR_RANGE(MIDR_KRYO4G, 12, 14, 13, 14),
+	},
+	{
 		.desc = "Speculative Store Bypass Disable",
 		.type = ARM64_CPUCAP_LOCAL_CPU_ERRATUM,
 		.capability = ARM64_SSBD,
