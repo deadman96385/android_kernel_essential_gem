@@ -4848,24 +4848,21 @@ static void test_f21_init(struct synaptics_rmi4_data *rmi4_data)
 	query_2 = kzalloc(sizeof(*query_2), GFP_KERNEL);
 	if (!query_2) {
 		dev_err(rmi4_data->pdev->dev.parent,
-				"%s: Failed to alloc mem for query_2\n",
-				__func__);
+				"%s: Failed to alloc mem for query_2\n", __func__);
 		goto exit;
 	}
 
 	query_5 = kzalloc(sizeof(*query_5), GFP_KERNEL);
 	if (!query_5) {
 		dev_err(rmi4_data->pdev->dev.parent,
-				"%s: Failed to alloc mem for query_5\n",
-				__func__);
+				"%s: Failed to alloc mem for query_5\n", __func__);
 		goto exit;
 	}
 
 	query_11 = kzalloc(sizeof(*query_11), GFP_KERNEL);
 	if (!query_11) {
 		dev_err(rmi4_data->pdev->dev.parent,
-				"%s: Failed to alloc mem for query_11\n",
-				__func__);
+				"%s: Failed to alloc mem for query_11\n", __func__);
 		goto exit;
 	}
 
@@ -4888,8 +4885,7 @@ static void test_f21_init(struct synaptics_rmi4_data *rmi4_data)
 
 	if (!query_2->query11_is_present) {
 		dev_err(rmi4_data->pdev->dev.parent,
-				"%s: No F21 force capabilities\n",
-				__func__);
+				"%s: No F21 force capabilities\n", __func__);
 		goto exit;
 	}
 

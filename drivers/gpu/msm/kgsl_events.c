@@ -20,10 +20,7 @@
 #include "kgsl_debugfs.h"
 #include "kgsl_trace.h"
 
-/*
- * Define an kmem cache for the event structures since we allocate and free them
- * so frequently
- */
+/* Cache the frequently allocated event structures. */
 static struct kmem_cache *events_cache;
 static struct dentry *events_dentry;
 
@@ -255,8 +252,9 @@ bool kgsl_event_pending(struct kgsl_device *device,
 	spin_unlock(&group->lock);
 	return result;
 }
+
 /**
- * kgsl_add_event() - Add a new GPU event to a group
+ * kgsl_add_event_common() - Add a new GPU event to a group
  * @device: Pointer to a KGSL device
  * @group: Pointer to the group to add the event to
  * @timestamp: Timestamp that the event will expire on

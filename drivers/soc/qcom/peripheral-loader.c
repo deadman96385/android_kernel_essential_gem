@@ -1291,13 +1291,11 @@ int pil_boot(struct pil_desc *desc)
 
 	mdt = (const struct pil_mdt *)fw->data;
 	ehdr = &mdt->hdr;
-
 	if (memcmp(ehdr->e_ident, ELFMAG, SELFMAG)) {
 		pil_err(desc, "Not an elf header\n");
 		ret = -EIO;
 		goto release_fw;
 	}
-
 	if (ehdr->e_phnum == 0) {
 		pil_err(desc, "No loadable segments\n");
 		ret = -EIO;
@@ -1309,7 +1307,6 @@ int pil_boot(struct pil_desc *desc)
 		ret = -EIO;
 		goto release_fw;
 	}
-
 	ret = pil_init_mmap(desc, mdt);
 	if (ret)
 		goto release_fw;

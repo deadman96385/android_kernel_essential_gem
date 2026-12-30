@@ -215,6 +215,12 @@ static void update_rq_clock_task(struct rq *rq, s64 delta)
 #endif
 }
 
+/*
+ * Call with rq->lock held. A context switch can request that we skip
+ * the clock update. Otherwise, advance the runqueue clock by the full
+ * elapsed interval and let update_rq_clock_task() account for time
+ * spent handling interrupts and time stolen by the hypervisor.
+ */
 void update_rq_clock(struct rq *rq)
 {
 	s64 delta;
@@ -2915,12 +2921,7 @@ context_switch(struct rq *rq, struct task_struct *prev,
 
 	rq->clock_update_flags &= ~(RQCF_ACT_SKIP|RQCF_REQ_SKIP);
 
-	/*
-	 * Since the runqueue lock will be released by the next
-	 * task (which is an invalid locking op but in the case
-	 * of the scheduler it's an obvious special-case), so we
-	 * do an early lockdep release here:
-	 */
+	/* Release lockdep early because the next task unlocks the rq. */
 	rq_unpin_lock(rq, rf);
 	spin_release(&rq->lock.dep_map, 1, _THIS_IP_);
 

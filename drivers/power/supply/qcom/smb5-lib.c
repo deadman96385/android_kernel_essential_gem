@@ -3115,7 +3115,6 @@ int smblib_set_prop_dc_reset(struct smb_charger *chg)
 
 	/* Wait for 10ms to allow the charge to get drained */
 	usleep_range(10000, 10010);
-
 	rc = smblib_write(chg, DCIN_CMD_PON_REG, 0);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't clear DCIN_CMD_PON_REG rc=%d\n", rc);

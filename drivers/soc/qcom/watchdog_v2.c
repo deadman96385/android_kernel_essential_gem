@@ -46,7 +46,6 @@
 #define WDT0_BITE_TIME	0x14
 
 #define WDOG_ABSENT	0
-
 #define EN		0
 #define UNMASKED_INT_EN 1
 

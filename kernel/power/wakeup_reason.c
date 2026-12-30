@@ -315,8 +315,9 @@ static inline void stop_logging_wakeup_reasons(void)
 }
 
 /*
- * logs all the wake up reasons to the kernel
- * stores the irqs to expose them to the userspace via sysfs
+ * stores the immediate wakeup irqs; these often aren't the ones seen by
+ * the drivers that registered them, due to chained interrupt controllers,
+ * and multiple-interrupt dispatch.
  */
 void log_base_wakeup_reason(int irq)
 {
@@ -593,14 +594,16 @@ static int wakeup_reason_pm_event(struct notifier_block *notifier,
 		spin_unlock_irqrestore(&resume_reason_lock, flags);
 		/* monotonic time since boot */
 		last_monotime = ktime_get();
-		/* monotonic time since boot including the time spent in suspend */
+		/* monotonic time since boot including the time spent in
+		 * suspend */
 		last_stime = ktime_get_boottime();
 		clear_wakeup_reasons();
 		break;
 	case PM_POST_SUSPEND:
 		/* monotonic time since boot */
 		curr_monotime = ktime_get();
-		/* monotonic time since boot including the time spent in suspend */
+		/* monotonic time since boot including the time spent in
+		 * suspend */
 		curr_stime = ktime_get_boottime();
 #ifdef CONFIG_DEDUCE_WAKEUP_REASONS
 		/* log_wakeups should have been cleared by now. */
@@ -623,9 +626,6 @@ static struct notifier_block wakeup_reason_pm_notifier_block = {
 	.notifier_call = wakeup_reason_pm_event,
 };
 
-/* Initializes the sysfs parameter
- * registers the pm_event notifier
- */
 int __init wakeup_reason_init(void)
 {
 	spin_lock_init(&resume_reason_lock);

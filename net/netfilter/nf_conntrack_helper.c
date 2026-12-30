@@ -181,7 +181,6 @@ nf_conntrack_helper_try_module_get(const char *name, u16 l3num, u8 protonum)
 	}
 
 	rcu_read_unlock();
-
 	return h;
 }
 EXPORT_SYMBOL_GPL(nf_conntrack_helper_try_module_get);

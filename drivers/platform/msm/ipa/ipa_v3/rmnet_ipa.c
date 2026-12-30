@@ -1096,15 +1096,15 @@ static int ipa3_wwan_change_mtu(struct net_device *dev, int new_mtu)
  *
  * Return codes:
  * 0: success
- * NETDEV_TX_BUSY: Error while transmitting the skb. Try again
- * later
+ * NETDEV_TX_BUSY: Try to transmit the skb again later
  * -EFAULT: Error while transmitting the skb
  */
 static netdev_tx_t ipa3_wwan_xmit(struct sk_buff *skb, struct net_device *dev)
 {
 	int ret = 0;
 	bool qmap_check;
-	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
+	struct ipa3_wwan_private *wwan_ptr =
+		netdev_priv(dev);
 	unsigned long flags;
 
 	if (skb->protocol != htons(ETH_P_MAP)) {

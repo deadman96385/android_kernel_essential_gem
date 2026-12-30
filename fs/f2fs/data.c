@@ -1436,7 +1436,6 @@ static int f2fs_xattr_fiemap(struct inode *inode,
 			return err;
 		}
 
-
 		phys = (__u64)blk_to_logical(inode, ni.blk_addr);
 		offset = offsetof(struct f2fs_inode, i_addr) +
 					sizeof(__le32) * (DEF_ADDRS_PER_INODE -

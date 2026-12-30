@@ -350,10 +350,8 @@ static bool dsi_bridge_mode_fixup(struct drm_bridge *bridge,
 
 	convert_to_dsi_mode(mode, &dsi_mode);
 
-	/*
-	 * retrieve dsi mode from dsi driver's cache since not safe to take
-	 * the drm mode config mutex in all paths
-	 */
+	/* Use the DSI cache here. Some callers cannot take the
+	 * DRM mode configuration mutex. */
 	rc = dsi_display_find_mode(display, &dsi_mode, &panel_dsi_mode);
 	if (rc)
 		return rc;

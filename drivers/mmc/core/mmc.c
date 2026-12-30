@@ -30,7 +30,6 @@
 #include "quirks.h"
 #include "sd_ops.h"
 #include "pwrseq.h"
-
 #define DEFAULT_CMD6_TIMEOUT_MS	500
 #define MIN_CACHE_EN_TIMEOUT_MS 1600
 
@@ -2201,12 +2200,10 @@ reinit:
 	}
 
 	/*
-	 * If cache size is higher than 0, this indicates the existence of cache
-	 * and it can be turned on. Note that some eMMCs from Micron has been
-	 * reported to need ~800 ms timeout, while enabling the cache after
-	 * sudden power failure tests. Let's extend the timeout to a minimum of
-	 * DEFAULT_CACHE_EN_TIMEOUT_MS and do it for all cards.
-	 * If HPI is not supported then cache shouldn't be enabled.
+	 * Enable a nonempty cache only when HPI is available.
+	 * Some Micron parts need about 800 ms after sudden power loss.
+	 * Keep MIN_CACHE_EN_TIMEOUT_MS as the lower bound for all cards.
+	 * Respect cards that disable caching through a quirk.
 	 */
 	if (card->ext_csd.cache_size > 0) {
 		if (card->ext_csd.hpi_en &&

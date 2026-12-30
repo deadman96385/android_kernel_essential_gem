@@ -313,13 +313,13 @@ nf_ct_invert_tuple(struct nf_conntrack_tuple *inverse,
 }
 EXPORT_SYMBOL_GPL(nf_ct_invert_tuple);
 
-/* Generate a almost-unique pseudo-id for a given conntrack.
+/*
+ * Generate a nearly unique ID for this connection.
  *
  * intentionally doesn't re-use any of the seeds used for hash
  * table location, we assume id gets exposed to userspace.
  *
- * Following nf_conn items do not change throughout lifetime
- * of the nf_conn:
+ * These fields stay constant throughout the conntrack lifetime:
  *
  * 1. nf_conn address
  * 2. nf_conn->master address (normally NULL)
@@ -845,7 +845,6 @@ __nf_conntrack_confirm(struct sk_buff *skb)
 		local_bh_enable();
 		return NF_DROP;
 	}
-
 	pr_debug("Confirming conntrack %pK\n", ct);
 	/* We have to check the DYING flag after unlink to prevent
 	 * a race against nf_ct_get_next_corpse() possibly called from

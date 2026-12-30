@@ -300,11 +300,13 @@ out_free:
 	return ret;
 }
 
+__attribute__((always_inline))
 int ion_system_secure_heap_prefetch(struct ion_heap *heap, void *ptr)
 {
 	return __ion_system_secure_heap_resize(heap, ptr, false);
 }
 
+__attribute__((always_inline))
 int ion_system_secure_heap_drain(struct ion_heap *heap, void *ptr)
 {
 	return __ion_system_secure_heap_resize(heap, ptr, true);

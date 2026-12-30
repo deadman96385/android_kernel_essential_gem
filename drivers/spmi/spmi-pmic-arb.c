@@ -583,7 +583,6 @@ static bool pmic_arb_chained_irq(struct irq_desc *desc)
 			}
 		}
 	}
-
 	chained_irq_exit(chip, desc);
 	return true;
 }

@@ -28,8 +28,7 @@ bool irq_pm_check_wakeup(struct irq_desc *desc)
 }
 
 /*
- * Called from __setup_irq() with desc->lock held after @action has
- * been installed in the action chain.
+ * Called with desc->lock held after __setup_irq() installs @action.
  */
 void irq_pm_install_action(struct irq_desc *desc, struct irqaction *action)
 {

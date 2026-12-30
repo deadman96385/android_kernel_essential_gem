@@ -300,6 +300,8 @@ void arm64_set_ssbd_mitigation(bool state)
 	}
 }
 
+/* CPU and firmware support are evaluated locally at bring-up. */
+
 static bool has_ssbd_mitigation(const struct arm64_cpu_capabilities *entry,
 				    int scope)
 {

@@ -3102,7 +3102,6 @@ static int diag_process_apps_data_non_hdlc(unsigned char *buf, int len,
 		data->flushed = 0;
 		spin_unlock_irqrestore(&driver->diagmem_lock, flags);
 	}
-
 	if ((DIAG_MAX_HDLC_BUF_SIZE - data->len) <= max_pkt_size) {
 		spin_lock_irqsave(&driver->diagmem_lock, flags);
 		data->flushed = 1;

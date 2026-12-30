@@ -218,7 +218,6 @@ static int syna_tcm_i2c_alloc_mem(struct syna_tcm_hcd *tcm_hcd,
 		}
 		buf_size = size;
 	}
-
 	return 0;
 }
 

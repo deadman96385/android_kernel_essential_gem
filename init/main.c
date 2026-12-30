@@ -243,6 +243,7 @@ static int __init repair_env_string(char *param, char *val,
 {
 	if (val) {
 		/* param=val or param="val"? */
+		/* Quoted values leave one extra byte before the value. */
 		if (val == param+strlen(param)+1)
 			val[-1] = '=';
 		else if (val == param+strlen(param)+2) {
@@ -577,9 +578,12 @@ asmlinkage __visible void __init start_kernel(void)
 	early_trace_init();
 
 	/*
-	 * Set up the scheduler prior starting any interrupts (such as the
-	 * timer interrupt). Full topology setup happens at smp_init()
-	 * time - but meanwhile we still have a functioning scheduler.
+	 * Interrupt handlers can wake tasks as soon as interrupts are
+	 * enabled. Initialize the scheduler before the first timer tick
+	 * so those tasks can be placed on a runqueue.
+	 *
+	 * Full topology setup follows in smp_init(), once the secondary
+	 * CPUs have been brought up.
 	 */
 	sched_init();
 	/*
@@ -627,9 +631,8 @@ asmlinkage __visible void __init start_kernel(void)
 	kmem_cache_init_late();
 
 	/*
-	 * HACK ALERT! This is early. We're enabling the console before
-	 * we've done PCI setups etc, and console_init() must be aware of
-	 * this. But we do want output early, in case something goes wrong.
+	 * Initialize the console early for boot diagnostics. Console
+	 * drivers must tolerate incomplete PCI setup at this point.
 	 */
 	console_init();
 	if (panic_later)

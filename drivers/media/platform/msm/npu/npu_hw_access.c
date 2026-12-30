@@ -29,6 +29,7 @@
  * Functions - Register
  * -------------------------------------------------------------------------
  */
+/* Order register writes before issuing the MMIO access. */
 uint32_t npu_core_reg_read(struct npu_device *npu_dev, uint32_t off)
 {
 	return readl(npu_dev->core_io.base + off);

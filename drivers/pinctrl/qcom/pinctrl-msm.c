@@ -1665,7 +1665,6 @@ static int msm_gpiochip_to_irq(struct gpio_chip *chip, unsigned int offset)
 	fwspec.param[0] = offset;
 	fwspec.param[1] = IRQ_TYPE_NONE;
 	fwspec.param_count = 2;
-
 	return irq_create_fwspec_mapping(&fwspec);
 }
 

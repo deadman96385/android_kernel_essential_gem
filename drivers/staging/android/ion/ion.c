@@ -49,7 +49,7 @@
 
 static struct ion_device *internal_dev;
 
-int ion_walk_heaps(int heap_id, enum ion_heap_type type, void *data,
+__attribute__((always_inline)) int ion_walk_heaps(int heap_id, enum ion_heap_type type, void *data,
 		   int (*f)(struct ion_heap *heap, void *data))
 {
 	int ret_val = 0;

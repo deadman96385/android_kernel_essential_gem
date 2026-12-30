@@ -2,7 +2,7 @@
 /* GEM coarse navigation events from the fingerprint service. */
 #include "inv_fp_misc.h"
 
-int inv_coarse_navi_probe(struct inv_fp_data *fp)
+noinline int inv_coarse_navi_probe(struct inv_fp_data *fp)
 {
 	struct input_dev *input;
 	int ret;

@@ -1003,6 +1003,7 @@ static long snd_compr_ioctl_compat(struct file *file, unsigned int cmd,
 }
 #endif
 
+/* Native and compat users share the compressed stream operations. */
 static const struct file_operations snd_compr_file_ops = {
 		.owner =	THIS_MODULE,
 		.open =		snd_compr_open,

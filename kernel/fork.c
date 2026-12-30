@@ -794,8 +794,7 @@ static void mm_init_aio(struct mm_struct *mm)
 #endif
 }
 
-static __always_inline void mm_clear_owner(struct mm_struct *mm,
-					   struct task_struct *p)
+static __always_inline void mm_clear_owner(struct mm_struct *mm, struct task_struct *p)
 {
 #ifdef CONFIG_MEMCG
 	if (mm->owner == p)
