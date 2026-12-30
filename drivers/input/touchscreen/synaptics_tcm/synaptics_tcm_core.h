@@ -391,9 +391,7 @@ struct syna_tcm_hcd {
 	pid_t isr_pid;
 	atomic_t command_status;
 	atomic_t host_downloading;
-	atomic_t firmware_flashing;
 	wait_queue_head_t hdl_wq;
-	wait_queue_head_t reflash_wq;
 	int irq;
 	bool init_okay;
 	bool do_polling;
@@ -427,10 +425,6 @@ struct syna_tcm_hcd {
 	struct delayed_work polling_work;
 	struct workqueue_struct *polling_workqueue;
 	struct task_struct *notifier_thread;
-	struct pinctrl *ts_pinctrl;
-	struct pinctrl_state *pinctrl_state_active;
-	struct pinctrl_state *pinctrl_state_suspend;
-	struct pinctrl_state *pinctrl_state_release;
 #if defined(CONFIG_DRM) || defined(CONFIG_FB)
 	struct notifier_block fb_notifier;
 #endif
@@ -473,6 +467,14 @@ struct syna_tcm_hcd {
 			struct syna_tcm_buffer *output);
 	void (*report_touch)(void);
 	void (*update_watchdog)(struct syna_tcm_hcd *tcm_hcd, bool en);
+
+	/* Keep reflash and pin control state after the bus interface. */
+	atomic_t firmware_flashing;
+	wait_queue_head_t reflash_wq;
+	struct pinctrl *ts_pinctrl;
+	struct pinctrl_state *pinctrl_state_active;
+	struct pinctrl_state *pinctrl_state_suspend;
+	struct pinctrl_state *pinctrl_state_release;
 };
 
 struct syna_tcm_module_cb {

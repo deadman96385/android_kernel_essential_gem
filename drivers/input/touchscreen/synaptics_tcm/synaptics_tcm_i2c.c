@@ -33,7 +33,6 @@
 #include <linux/i2c.h>
 #include <linux/of_gpio.h>
 #include "synaptics_tcm_core.h"
-#include "linux/moduleparam.h"
 
 #define XFER_ATTEMPTS 10
 
@@ -46,8 +45,6 @@ static struct syna_tcm_bus_io bus_io;
 static struct syna_tcm_hw_interface hw_if;
 
 static struct platform_device *syna_tcm_i2c_device;
-
-active_tp_setup(synaptics_tcm);
 
 #ifdef CONFIG_OF
 static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
@@ -98,7 +95,9 @@ static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 		retval = of_property_read_u32(np, "synaptics,power-on-state",
 				&value);
 		if (retval < 0) {
-			LOGE(dev, "Failed to read synaptics,power-on-state\n");
+			LOGE(dev,
+					"Failed to read synaptics,power-on-state property\n");
+
 			return retval;
 		}
 		bdata->power_on_state = value;
@@ -111,7 +110,9 @@ static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 		retval = of_property_read_u32(np, "synaptics,power-delay-ms",
 				&value);
 		if (retval < 0) {
-			LOGE(dev, "Failed to read synaptics,power-delay-ms\n");
+			LOGE(dev,
+					"Failed to read synaptics,power-delay-ms property\n");
+
 			return retval;
 		}
 		bdata->power_delay_ms = value;
@@ -132,7 +133,9 @@ static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 		retval = of_property_read_u32(np, "synaptics,reset-on-state",
 				&value);
 		if (retval < 0) {
-			LOGE(dev, "Failed to read synaptics,reset-on-state\n");
+			LOGE(dev,
+					"Failed to read synaptics,reset-on-state property\n");
+
 			return retval;
 		}
 		bdata->reset_on_state = value;
@@ -145,7 +148,9 @@ static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 		retval = of_property_read_u32(np, "synaptics,reset-active-ms",
 				&value);
 		if (retval < 0) {
-			LOGE(dev, "Failed to read synaptics,reset-active-ms\n");
+			LOGE(dev,
+					"Failed to read synaptics,reset-active-ms property\n");
+
 			return retval;
 		}
 		bdata->reset_active_ms = value;
@@ -158,7 +163,9 @@ static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 		retval = of_property_read_u32(np, "synaptics,reset-delay-ms",
 				&value);
 		if (retval < 0) {
-			LOGE(dev, "Unable to read synaptics,reset-delay-ms\n");
+			LOGE(dev,
+					"Unable to read synaptics,reset-delay-ms property\n");
+
 			return retval;
 		}
 		bdata->reset_delay_ms = value;
@@ -180,16 +187,15 @@ static int parse_dt(struct device *dev, struct syna_tcm_board_data *bdata)
 		retval = of_property_read_u32(np, "synaptics,ubl-i2c-addr",
 				&value);
 		if (retval < 0) {
-			LOGE(dev, "Unable to read synaptics,ubl-i2c-addr\n");
+			LOGE(dev,
+					"Unable to read synaptics,ubl-i2c-addr property\n");
+
 			return retval;
 		}
 		bdata->ubl_i2c_addr = value;
 	} else {
 		bdata->ubl_i2c_addr = 0;
 	}
-
-	bdata->extend_report = of_property_read_bool(np,
-			"synaptics,extend_report");
 
 	return 0;
 }
@@ -246,10 +252,10 @@ static int syna_tcm_i2c_rmi_read(struct syna_tcm_hcd *tcm_hcd,
 			goto exit;
 		}
 
-		LOGD(&i2c->dev, "Transfer attempt %d times\n", attempt + 1);
-
+		LOGE(&i2c->dev,
+				"Transfer attempt %d failed\n",
+				attempt + 1);
 		if (attempt + 1 == XFER_ATTEMPTS) {
-			LOGE(&i2c->dev, "Transfer failed\n");
 			retval = -EIO;
 			goto exit;
 		}
@@ -275,6 +281,7 @@ static int syna_tcm_i2c_rmi_write(struct syna_tcm_hcd *tcm_hcd,
 
 	mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
+	/* Prefix the payload with the register address. */
 	byte_count = length + 1;
 
 	retval = syna_tcm_i2c_alloc_mem(tcm_hcd, byte_count);
@@ -306,11 +313,10 @@ static int syna_tcm_i2c_rmi_write(struct syna_tcm_hcd *tcm_hcd,
 			retval = length;
 			goto exit;
 		}
-
-		LOGD(&i2c->dev, "Transfer attempt %d times\n", attempt + 1);
-
+		LOGE(&i2c->dev,
+				"Transfer attempt %d failed\n",
+				attempt + 1);
 		if (attempt + 1 == XFER_ATTEMPTS) {
-			LOGE(&i2c->dev, "Transfer failed\n");
 			retval = -EIO;
 			goto exit;
 		}
@@ -345,10 +351,10 @@ static int syna_tcm_i2c_read(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 			goto exit;
 		}
 
-		LOGD(&i2c->dev, "Transfer attempt %d times\n", attempt + 1);
-
+		LOGE(&i2c->dev,
+				"Transfer attempt %d failed\n",
+				attempt + 1);
 		if (attempt + 1 == XFER_ATTEMPTS) {
-			LOGE(&i2c->dev, "Transfer failed\n");
 			retval = -EIO;
 			goto exit;
 		}
@@ -383,10 +389,10 @@ static int syna_tcm_i2c_write(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 			goto exit;
 		}
 
-		LOGD(&i2c->dev, "Transfer attempt %d times\n", attempt + 1);
-
+		LOGE(&i2c->dev,
+				"Transfer attempt %d failed\n",
+				attempt + 1);
 		if (attempt + 1 == XFER_ATTEMPTS) {
-			LOGE(&i2c->dev, "Transfer failed\n");
 			retval = -EIO;
 			goto exit;
 		}
@@ -400,15 +406,11 @@ exit:
 	return retval;
 }
 
+/* Register the platform device for the TCM core. */
 static int syna_tcm_i2c_probe(struct i2c_client *i2c,
 		const struct i2c_device_id *dev_id)
 {
 	int retval;
-	struct device_node *dt = i2c->dev.of_node;
-
-	if (synaptics_tcm_check_assigned_tp(dt, "compatible",
-				"qcom,i2c-touch-active") < 0)
-		return -ENODEV;
 
 	syna_tcm_i2c_device = platform_device_alloc(PLATFORM_DRIVER_NAME, 0);
 	if (!syna_tcm_i2c_device) {
@@ -466,7 +468,7 @@ static const struct i2c_device_id syna_tcm_id_table[] = {
 MODULE_DEVICE_TABLE(i2c, syna_tcm_id_table);
 
 #ifdef CONFIG_OF
-static const struct of_device_id syna_tcm_of_match_table[] = {
+static struct of_device_id syna_tcm_of_match_table[] = {
 	{
 		.compatible = "synaptics,tcm-i2c",
 	},
