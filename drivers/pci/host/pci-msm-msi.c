@@ -52,20 +52,22 @@ struct msm_msi_client {
 	dma_addr_t msi_addr;
 };
 
-static void msm_msi_handler(struct irq_desc *desc)
+static bool msm_msi_handler(struct irq_desc *desc)
 {
 	struct irq_chip *chip = irq_desc_get_chip(desc);
 	struct msm_msi *msi;
 	unsigned int virq;
+	int ret;
 
 	chained_irq_enter(chip, desc);
 
 	msi = irq_desc_get_handler_data(desc);
 	virq = irq_find_mapping(msi->inner_domain, irq_desc_get_irq(desc));
 
-	generic_handle_irq(virq);
+	ret = generic_handle_irq(virq);
 
 	chained_irq_exit(chip, desc);
+	return ret == 1;
 }
 
 static struct irq_chip msm_msi_irq_chip = {
